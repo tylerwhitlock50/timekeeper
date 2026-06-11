@@ -1,0 +1,19 @@
+# systemd unit for the Linux home server.
+# Copy to /etc/systemd/system/timekeeper.service, edit paths/credentials, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now timekeeper
+
+[Unit]
+Description=Timekeeper (TW-Analytics time tracking)
+After=network.target postgresql.service
+
+[Service]
+WorkingDirectory=/opt/timekeeper
+ExecStart=/usr/bin/node server/dist/index.js
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=DATABASE_URL=postgres://timekeeper:CHANGE_ME@localhost:5432/timekeeper
+Restart=on-failure
+User=tyler
+
+[Install]
+WantedBy=multi-user.target
