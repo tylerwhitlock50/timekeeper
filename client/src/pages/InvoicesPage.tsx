@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import { fmtDate, fmtHours, fmtMoney } from '../lib/format';
+import { fmtDate, fmtDateShort, fmtMoney, fmtMoneySmart } from '../lib/format';
+import { Field, Icon, Modal, Stat, useToast } from '../components/ui';
 
 export function InvoicesPage() {
   const qc = useQueryClient();
+  const toast = useToast();
+
   const { data: invoices = [] } = useQuery({
     queryKey: ['invoices'],
     queryFn: api.invoices.list,
@@ -13,10 +16,15 @@ export function InvoicesPage() {
     queryKey: ['clients'],
     queryFn: () => api.clients.list(),
   });
+  const { data: allEntries = [] } = useQuery({
+    queryKey: ['entries', 'all'],
+    queryFn: () => api.entries.list(),
+  });
 
   const [clientId, setClientId] = useState<number | ''>('');
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [notes, setNotes] = useState('');
+  const [viewId, setViewId] = useState<number | null>(null);
 
   const { data: unbilled = [] } = useQuery({
     queryKey: ['entries', 'unbilled', clientId || undefined],
@@ -45,122 +53,189 @@ export function InvoicesPage() {
       }),
     onSuccess: (invoice) => {
       setNotes('');
+      setClientId('');
       invalidate();
-      window.open(`/api/invoices/${invoice.id}/pdf`, '_blank');
+      toast(`${invoice.invoice_number} created`);
+      setViewId(invoice.id);
     },
     onError: (err) => alert(err.message),
   });
 
   const remove = useMutation({
     mutationFn: api.invoices.remove,
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      toast('Invoice voided');
+    },
     onError: (err) => alert(err.message),
   });
 
-  const toggle = (id: number) => {
+  const toggle = (id: number) =>
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  const allOn = billable.length > 0 && billable.every((e) => selected.has(e.id));
+  const toggleAll = () =>
+    setSelected(allOn ? new Set() : new Set(billable.map((e) => e.id)));
 
-  const selectedTotal = billable
-    .filter((e) => selected.has(e.id))
+  const selRows = billable.filter((e) => selected.has(e.id));
+  const selTotal = selRows.reduce((s, e) => s + (e.amount ?? 0), 0);
+  const selHours = selRows.reduce((s, e) => s + (e.hours ?? 0), 0);
+
+  const lifetimeBilled = invoices.reduce((s, inv) => s + inv.total, 0);
+  const unbilledTotal = allEntries
+    .filter((e) => !e.invoice_id && e.ended_at)
     .reduce((s, e) => s + (e.amount ?? 0), 0);
 
   return (
-    <div>
-      <div className="page-header">
-        <h2>Invoices</h2>
+    <div className="view-inner fadein">
+      <div className="phead">
+        <div>
+          <div className="eyebrow">Billing</div>
+          <h1>Invoices</h1>
+          <p>Roll up unbilled time into a clean invoice and keep a record of what you’ve sent.</p>
+        </div>
       </div>
 
-      <section className="card">
-        <h3>New invoice</h3>
-        <div className="form-grid">
-          <label>
-            Client
-            <select
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
-            >
-              <option value="">Select a client…</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+      <div
+        className="stat-strip"
+        style={{ gridTemplateColumns: 'repeat(3,1fr)', marginBottom: 22 }}
+      >
+        <Stat
+          k="Lifetime billed"
+          icon="dollar"
+          value={fmtMoneySmart(Math.round(lifetimeBilled))}
+          sub={`${invoices.length} invoices`}
+        />
+        <Stat
+          k="Unbilled"
+          icon="trend"
+          value={fmtMoneySmart(Math.round(unbilledTotal))}
+          sub="ready to bill"
+          hot
+        />
+        <Stat
+          k="Active clients"
+          icon="users"
+          value={clients.filter((c) => !c.archived).length}
+          sub="on the roster"
+        />
+      </div>
+
+      {/* BUILDER */}
+      <div className="section-title">New invoice</div>
+      <section className="panel" style={{ marginBottom: 30 }}>
+        <div className="panel-pad" style={{ paddingBottom: clientId !== '' ? 14 : 22 }}>
+          <div style={{ maxWidth: 320 }}>
+            <Field label="Bill to">
+              <select
+                className="inp"
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
+              >
+                <option value="">Select a client…</option>
+                {clients
+                  .filter((c) => !c.archived)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          </div>
         </div>
 
-        {clientId !== '' && (
-          <>
-            {billable.length === 0 ? (
-              <p className="muted">No unbilled entries for this client.</p>
-            ) : (
-              <>
-                <table>
-                  <thead>
-                    <tr>
-                      <th></th>
-                      <th>Date</th>
-                      <th>Description</th>
-                      <th className="num">Hours</th>
-                      <th className="num">Rate</th>
-                      <th className="num">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {billable.map((e) => (
-                      <tr key={e.id}>
+        {clientId !== '' &&
+          (billable.length === 0 ? (
+            <div className="empty" style={{ borderTop: '1px solid var(--line)' }}>
+              No unbilled entries for this client. 🎉
+            </div>
+          ) : (
+            <>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th style={{ width: 40 }}>
+                      <div className={'chk' + (allOn ? ' on' : '')} onClick={toggleAll}>
+                        <Icon name="check" size={12} />
+                      </div>
+                    </th>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th className="num">Hours</th>
+                    <th className="num">Rate</th>
+                    <th className="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {billable.map((e) => {
+                    const on = selected.has(e.id);
+                    return (
+                      <tr
+                        key={e.id}
+                        onClick={() => toggle(e.id)}
+                        style={{ cursor: 'pointer', opacity: on ? 1 : 0.45 }}
+                      >
                         <td>
-                          <input
-                            type="checkbox"
-                            checked={selected.has(e.id)}
-                            onChange={() => toggle(e.id)}
-                          />
+                          <div className={'chk' + (on ? ' on' : '')}>
+                            <Icon name="check" size={12} />
+                          </div>
                         </td>
-                        <td>{fmtDate(e.started_at)}</td>
+                        <td className="mono faint">{fmtDateShort(e.started_at)}</td>
                         <td>
-                          {e.project_name ? `${e.project_name} — ` : ''}
-                          {e.description}
+                          {e.project_name && (
+                            <span className="faint">{e.project_name} — </span>
+                          )}
+                          {e.description || 'Untitled'}
                         </td>
-                        <td className="num">{fmtHours(e.hours)}</td>
-                        <td className="num">{fmtMoney(e.rate)}</td>
-                        <td className="num">{fmtMoney(e.amount ?? 0)}</td>
+                        <td className="num">{(e.hours ?? 0).toFixed(2)}</td>
+                        <td className="num faint">{fmtMoneySmart(e.rate)}</td>
+                        <td className="num strong">{fmtMoney(e.amount ?? 0)}</td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="invoice-footer">
-                  <input
-                    className="notes"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Notes (printed on the invoice)…"
-                  />
-                  <strong>{fmtMoney(selectedTotal)}</strong>
-                  <button
-                    disabled={selected.size === 0 || create.isPending}
-                    onClick={() => create.mutate()}
-                  >
-                    Create invoice ({selected.size})
-                  </button>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="inv-total-bar">
+                <input
+                  className="inp"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Notes — printed on the invoice…"
+                  style={{ maxWidth: 340 }}
+                />
+                <div className="grow"></div>
+                <div style={{ textAlign: 'right' }}>
+                  <div className="lab">
+                    {selected.size} entries · {selHours.toFixed(2)}h
+                  </div>
+                  <div className="amt">{fmtMoney(selTotal)}</div>
                 </div>
-              </>
-            )}
-          </>
-        )}
+                <button
+                  className="btn primary"
+                  disabled={selected.size === 0 || create.isPending}
+                  onClick={() => create.mutate()}
+                  style={{ padding: '13px 22px' }}
+                >
+                  <Icon name="invoice" size={15} />
+                  Create invoice
+                </button>
+              </div>
+            </>
+          ))}
       </section>
 
-      <section className="card">
-        <h3>Past invoices</h3>
+      {/* HISTORY */}
+      <div className="section-title">Invoice history</div>
+      <section className="panel">
         {invoices.length === 0 ? (
-          <p className="muted">No invoices yet.</p>
+          <div className="empty">No invoices yet.</div>
         ) : (
-          <table>
+          <table className="tbl">
             <thead>
               <tr>
                 <th>Invoice</th>
@@ -174,21 +249,21 @@ export function InvoicesPage() {
             <tbody>
               {invoices.map((inv) => (
                 <tr key={inv.id}>
-                  <td>{inv.invoice_number}</td>
-                  <td>{inv.client_name}</td>
-                  <td>{fmtDate(inv.issue_date)}</td>
-                  <td className="num">{inv.entry_count}</td>
-                  <td className="num">{fmtMoney(inv.total)}</td>
-                  <td className="actions">
-                    <a href={`/api/invoices/${inv.id}/pdf`} target="_blank" rel="noreferrer">
-                      PDF
-                    </a>
+                  <td className="invchip">{inv.invoice_number}</td>
+                  <td className="strong">{inv.client_name}</td>
+                  <td className="mono faint">{fmtDate(inv.issue_date)}</td>
+                  <td className="num faint">{inv.entry_count}</td>
+                  <td className="num strong">{fmtMoney(inv.total)}</td>
+                  <td className="row-actions">
+                    <button className="lbtn" onClick={() => setViewId(inv.id)}>
+                      View
+                    </button>
                     <button
-                      className="btn-link danger"
+                      className="lbtn danger"
                       onClick={() => {
                         if (
                           confirm(
-                            `Void ${inv.invoice_number}? Its entries go back to unbilled.`
+                            `Void ${inv.invoice_number}? Its entries return to unbilled.`
                           )
                         )
                           remove.mutate(inv.id);
@@ -203,6 +278,128 @@ export function InvoicesPage() {
           </table>
         )}
       </section>
+
+      {viewId != null && <InvoicePreview id={viewId} onClose={() => setViewId(null)} />}
     </div>
+  );
+}
+
+/* ---------- Invoice preview (the "PDF") ---------- */
+function InvoicePreview({ id, onClose }: { id: number; onClose: () => void }) {
+  const { data: inv } = useQuery({
+    queryKey: ['invoices', id],
+    queryFn: () => api.invoices.get(id),
+  });
+
+  const footer = (
+    <>
+      <button className="btn ghost" onClick={onClose}>
+        Close
+      </button>
+      <a
+        className="btn primary"
+        href={`/api/invoices/${id}/pdf`}
+        target="_blank"
+        rel="noreferrer"
+        style={{ textDecoration: 'none' }}
+      >
+        <Icon name="pdf" size={15} />
+        Download PDF
+      </a>
+    </>
+  );
+
+  return (
+    <Modal title={inv?.invoice_number ?? 'Invoice'} onClose={onClose} footer={footer}>
+      {!inv ? (
+        <div className="empty">Loading…</div>
+      ) : (
+        <div style={{ fontFamily: 'var(--mono)', fontSize: 13 }}>
+          <div
+            className="row"
+            style={{ justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 22 }}
+          >
+            <div>
+              <div
+                style={{
+                  fontFamily: 'var(--sans)',
+                  fontSize: 22,
+                  fontWeight: 700,
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                Invoice
+              </div>
+              <div className="faint" style={{ marginTop: 4 }}>
+                {inv.invoice_number}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div className="faint">ISSUED</div>
+              <div>{fmtDate(inv.issue_date)}</div>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 40, marginBottom: 22, alignItems: 'flex-start' }}>
+            <div>
+              <div className="faint" style={{ marginBottom: 6 }}>
+                FROM
+              </div>
+              <div style={{ fontFamily: 'var(--sans)', fontWeight: 600 }}>TW · Analytics</div>
+            </div>
+            <div>
+              <div className="faint" style={{ marginBottom: 6 }}>
+                BILL TO
+              </div>
+              <div style={{ fontFamily: 'var(--sans)', fontWeight: 600 }}>{inv.client_name}</div>
+              {(inv.address ?? '').split('\n').filter(Boolean).map((l, i) => (
+                <div key={i} className="faint">
+                  {l}
+                </div>
+              ))}
+            </div>
+          </div>
+          <table className="tbl" style={{ marginBottom: 18 }}>
+            <thead>
+              <tr>
+                <th>Description</th>
+                <th className="num">Hrs</th>
+                <th className="num">Rate</th>
+                <th className="num">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inv.entries.map((e) => (
+                <tr key={e.id}>
+                  <td style={{ fontFamily: 'var(--sans)' }}>
+                    {e.description || 'Untitled'}
+                    <div className="faint" style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>
+                      {fmtDateShort(e.started_at)}
+                      {e.project_name ? ` · ${e.project_name}` : ''}
+                    </div>
+                  </td>
+                  <td className="num">{(e.hours ?? 0).toFixed(2)}</td>
+                  <td className="num faint">{fmtMoneySmart(e.rate)}</td>
+                  <td className="num strong">{fmtMoney(e.amount ?? 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 30, padding: '4px 14px' }}>
+            <span className="faint">TOTAL DUE</span>
+            <span style={{ fontFamily: 'var(--mono)', fontSize: 22, fontWeight: 700 }}>
+              {fmtMoney(inv.total)}
+            </span>
+          </div>
+          {inv.notes && (
+            <div
+              className="faint"
+              style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--line)' }}
+            >
+              {inv.notes}
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }

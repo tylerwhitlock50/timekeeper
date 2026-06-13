@@ -3,14 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TimeEntry } from '@shared';
 import { api, type EntryFilters } from '../api';
 import { EntryForm } from '../components/EntryForm';
-import { fmtDate, fmtHours, fmtMoney, fmtTime } from '../lib/format';
+import { fmtDateShort, fmtMoney, fmtMoneySmart, fmtTime } from '../lib/format';
+import { Field, Icon, useToast } from '../components/ui';
 
 export function EntriesPage() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [clientId, setClientId] = useState<number | ''>('');
   const [billed, setBilled] = useState<'' | 'true' | 'false'>('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<TimeEntry | null>(null);
   const [showForm, setShowForm] = useState(false);
 
@@ -22,10 +23,6 @@ export function EntriesPage() {
   const filters: EntryFilters = {
     client_id: clientId === '' ? undefined : clientId,
     billed: billed === '' ? undefined : billed,
-    from: from ? new Date(`${from}T00:00`).toISOString() : undefined,
-    to: to
-      ? new Date(new Date(`${to}T00:00`).getTime() + 24 * 3_600_000).toISOString()
-      : undefined,
   };
 
   const { data: entries = [] } = useQuery({
@@ -35,73 +32,95 @@ export function EntriesPage() {
 
   const remove = useMutation({
     mutationFn: api.entries.remove,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['entries'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['entries'] });
+      toast('Entry deleted');
+    },
     onError: (err) => alert(err.message),
   });
 
-  const totalHours = entries.reduce((s, e) => s + (e.hours ?? 0), 0);
-  const totalAmount = entries.reduce((s, e) => s + (e.amount ?? 0), 0);
+  // Completed entries only; search filters client-side on description/client.
+  let rows = entries.filter((e) => e.ended_at != null);
+  if (search.trim()) {
+    const q = search.toLowerCase();
+    rows = rows.filter(
+      (e) =>
+        (e.description ?? '').toLowerCase().includes(q) ||
+        e.client_name.toLowerCase().includes(q)
+    );
+  }
+
+  const totalHours = rows.reduce((s, e) => s + (e.hours ?? 0), 0);
+  const totalAmount = rows.reduce((s, e) => s + (e.amount ?? 0), 0);
 
   return (
-    <div>
-      <div className="page-header">
-        <h2>Time Entries</h2>
+    <div className="view-inner fadein">
+      <div className="phead">
+        <div>
+          <div className="eyebrow">Log</div>
+          <h1>Time entries</h1>
+          <p>Every tracked session. Filter, edit, and get them ready to bill.</p>
+        </div>
         <button
+          className="btn primary"
           onClick={() => {
             setEditing(null);
             setShowForm(true);
           }}
         >
-          + Add entry
+          <Icon name="plus" size={15} />
+          Add entry
         </button>
       </div>
 
-      <div className="filters card">
-        <label>
-          Client
-          <select
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
-          >
-            <option value="">All clients</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Status
-          <select
-            value={billed}
-            onChange={(e) => setBilled(e.target.value as '' | 'true' | 'false')}
-          >
-            <option value="">All</option>
-            <option value="false">Unbilled</option>
-            <option value="true">Billed</option>
-          </select>
-        </label>
-        <label>
-          From
-          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label>
-          To
-          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        </label>
-        <div className="filters-summary muted">
-          {entries.length} entries · {totalHours.toFixed(2)} h · {fmtMoney(totalAmount)}
+      <div className="panel panel-pad" style={{ marginBottom: 18 }}>
+        <div className="filterbar">
+          <Field label="Client">
+            <select
+              className="inp"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
+            >
+              <option value="">All clients</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select
+              className="inp"
+              value={billed}
+              onChange={(e) => setBilled(e.target.value as '' | 'true' | 'false')}
+            >
+              <option value="">All</option>
+              <option value="false">Unbilled</option>
+              <option value="true">Billed</option>
+            </select>
+          </Field>
+          <Field label="Search">
+            <input
+              className="inp"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Description or client…"
+            />
+          </Field>
+          <div className="summary">
+            <b>{rows.length}</b> entries · <b>{totalHours.toFixed(2)}h</b> ·{' '}
+            <b>{fmtMoney(totalAmount)}</b>
+          </div>
         </div>
       </div>
 
-      <div className="card">
-        <table>
+      <section className="panel">
+        <table className="tbl">
           <thead>
             <tr>
               <th>Date</th>
-              <th>Time</th>
-              <th>Client</th>
+              <th>Client / Project</th>
               <th>Description</th>
               <th className="num">Hours</th>
               <th className="num">Rate</th>
@@ -111,37 +130,36 @@ export function EntriesPage() {
             </tr>
           </thead>
           <tbody>
-            {entries.map((e) => (
+            {rows.map((e) => (
               <tr key={e.id}>
-                <td>{fmtDate(e.started_at)}</td>
-                <td>
-                  {fmtTime(e.started_at)}
-                  {e.ended_at ? `–${fmtTime(e.ended_at)}` : ''}
+                <td className="mono faint">
+                  {fmtDateShort(e.started_at)}
+                  <div style={{ fontSize: 11 }}>{fmtTime(e.started_at)}</div>
                 </td>
                 <td>
-                  {e.client_name}
-                  {e.project_name ? (
-                    <span className="muted"> · {e.project_name}</span>
-                  ) : null}
+                  <span className="strong">{e.client_name}</span>
+                  {e.project_name && (
+                    <div className="cell-sub" style={{ fontSize: 12 }}>
+                      {e.project_name}
+                    </div>
+                  )}
                 </td>
-                <td>{e.description}</td>
-                <td className="num">{e.ended_at ? fmtHours(e.hours) : '⏱ running'}</td>
-                <td className="num">{fmtMoney(e.rate)}</td>
-                <td className="num">{e.amount != null ? fmtMoney(e.amount) : '—'}</td>
+                <td>{e.description || <span className="faint">—</span>}</td>
+                <td className="num strong">{(e.hours ?? 0).toFixed(2)}</td>
+                <td className="num faint">{fmtMoneySmart(e.rate)}</td>
+                <td className="num strong">{fmtMoney(e.amount ?? 0)}</td>
                 <td>
                   {e.invoice_id ? (
-                    <span className="badge badge-blue" title="Billed — void the invoice to edit">
-                      {e.invoice_number}
-                    </span>
+                    <span className="badge pos">{e.invoice_number}</span>
                   ) : (
                     <span className="badge">Unbilled</span>
                   )}
                 </td>
-                <td className="actions">
-                  {!e.invoice_id && e.ended_at && (
+                <td className="row-actions">
+                  {!e.invoice_id && (
                     <>
                       <button
-                        className="btn-link"
+                        className="lbtn"
                         onClick={() => {
                           setEditing(e);
                           setShowForm(true);
@@ -150,7 +168,7 @@ export function EntriesPage() {
                         Edit
                       </button>
                       <button
-                        className="btn-link danger"
+                        className="lbtn danger"
                         onClick={() => {
                           if (confirm('Delete this entry?')) remove.mutate(e.id);
                         }}
@@ -162,16 +180,16 @@ export function EntriesPage() {
                 </td>
               </tr>
             ))}
-            {entries.length === 0 && (
+            {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="muted">
-                  No entries match these filters.
+                <td colSpan={8}>
+                  <div className="empty">No entries match these filters.</div>
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-      </div>
+      </section>
 
       {showForm && <EntryForm entry={editing} onClose={() => setShowForm(false)} />}
     </div>
