@@ -101,8 +101,30 @@ export const entryFilters = z.object({
   billed: z.enum(['true', 'false']).optional(),
 });
 
+/** Calendar date as 'YYYY-MM-DD' (matches how `date` columns are returned). */
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s);
+  }, 'invalid date');
+
 export const invoiceCreate = z.object({
   client_id: z.number().int().positive(),
   entry_ids: z.array(z.number().int().positive()).min(1),
   notes: z.string().nullish(),
+  // Payment terms in days (Net N). Ignored when due_date is given. Default 30.
+  terms_days: z.number().int().min(0).max(120).optional(),
+  due_date: isoDate.optional(),
 });
+
+export const invoicePatch = z
+  .object({
+    sent: z.boolean(),
+    paid: z.boolean(),
+    paid_on: isoDate, // implies paid; defaults to today when marking paid
+    due_date: isoDate,
+    payment_note: z.string().nullable(),
+  })
+  .partial();

@@ -45,7 +45,16 @@ export interface Invoice {
   notes: string | null;
   entry_count: number;
   created_at: string;
+  due_date: string; // 'YYYY-MM-DD'
+  sent_at: string | null;
+  paid_on: string | null; // 'YYYY-MM-DD'
+  payment_note: string | null;
+  status: InvoiceStatus; // derived in SQL
+  days_overdue: number; // 0 unless status is 'overdue'
 }
+
+/** draft = not sent yet; overdue = unpaid past due_date (sent or not). */
+export type InvoiceStatus = 'draft' | 'sent' | 'overdue' | 'paid';
 
 export interface InvoiceDetail extends Invoice {
   contact_name: string | null;

@@ -15,8 +15,13 @@ export const fmtMoneySmart = (n: number | null | undefined) =>
 export const fmtHours = (h: number | null | undefined) =>
   h == null ? '—' : h.toFixed(2);
 
+/** Parse an ISO string; bare 'YYYY-MM-DD' (a `date` column) is a local calendar day,
+ *  not UTC midnight, so it doesn't render as the previous day west of UTC. */
+const parseIso = (iso: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
+
 export const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, {
+  parseIso(iso).toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

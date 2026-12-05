@@ -147,6 +147,29 @@ assert(
   'invoice PDF streams with %PDF magic bytes'
 );
 
+// payment tracking
+{
+  const inv = invoice.body;
+  const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+  assert(inv.status === 'draft' && inv.days_overdue === 0, `new invoice is draft (got ${inv.status})`);
+  assert(daysBetween(inv.issue_date, inv.due_date) === 30, 'default terms are Net 30');
+
+  const sent = await req('PATCH', `/api/invoices/${inv.id}`, { sent: true });
+  assert(sent.status === 200 && sent.body.status === 'sent' && sent.body.sent_at, 'mark sent');
+
+  const past = await req('PATCH', `/api/invoices/${inv.id}`, { due_date: '2000-01-01' });
+  assert(past.status === 400, 'due date before issue date is 400');
+
+  const paid = await req('PATCH', `/api/invoices/${inv.id}`, { paid: true });
+  assert(paid.status === 200 && paid.body.status === 'paid' && paid.body.paid_on === inv.issue_date, 'mark paid (defaults to today)');
+
+  const voidPaid = await req('DELETE', `/api/invoices/${inv.id}`);
+  assert(voidPaid.status === 409, 'voiding a paid invoice is 409');
+
+  const unpaid = await req('PATCH', `/api/invoices/${inv.id}`, { paid: false });
+  assert(unpaid.status === 200 && unpaid.body.status === 'sent' && unpaid.body.paid_on === null, 'mark unpaid');
+}
+
 // void
 const voided = await req('DELETE', `/api/invoices/${invoice.body.id}`);
 assert(voided.status === 204, 'void invoice');

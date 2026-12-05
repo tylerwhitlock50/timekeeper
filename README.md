@@ -44,6 +44,9 @@ Useful scripts:
   invoice to unlock them. Voiding returns entries to unbilled automatically.
 - Invoice PDFs are **regenerated on demand** from the locked entries, so past
   invoices can always be re-downloaded.
+- Invoices carry a **due date** (payment terms, Net 30 by default) and are
+  marked sent / paid by hand. Status (draft · sent · overdue · paid) is
+  derived in SQL, never stored. Paid invoices can't be voided until unmarked.
 
 ## Deploying to the Linux box
 

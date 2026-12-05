@@ -90,8 +90,23 @@ export const api = {
   invoices: {
     list: () => get<Invoice[]>('/api/invoices'),
     get: (id: number) => get<InvoiceDetail>(`/api/invoices/${id}`),
-    create: (body: { client_id: number; entry_ids: number[]; notes?: string }) =>
-      post<InvoiceDetail>('/api/invoices', body),
+    create: (body: {
+      client_id: number;
+      entry_ids: number[];
+      notes?: string;
+      terms_days?: number;
+      due_date?: string;
+    }) => post<InvoiceDetail>('/api/invoices', body),
+    update: (
+      id: number,
+      body: {
+        sent?: boolean;
+        paid?: boolean;
+        paid_on?: string;
+        due_date?: string;
+        payment_note?: string | null;
+      }
+    ) => patch<InvoiceDetail>(`/api/invoices/${id}`, body),
     remove: (id: number) => del(`/api/invoices/${id}`),
   },
 };

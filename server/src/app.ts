@@ -32,6 +32,10 @@ export function createApp() {
       return;
     }
     const pgErr = err as { code?: string; constraint?: string };
+    if (pgErr.code === '23514' && pgErr.constraint === 'invoice_due_after_issue') {
+      res.status(400).json({ error: 'due date cannot be before the issue date' });
+      return;
+    }
     if (pgErr.code === '23514') {
       res.status(400).json({ error: 'end time must be after start time' });
       return;

@@ -45,10 +45,22 @@ export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
     .text(`Issued ${shortDate(invoice.issue_date)}`, {
       width: CONTENT_WIDTH,
       align: 'right',
+    })
+    .text(`Due ${shortDate(invoice.due_date)}`, {
+      width: CONTENT_WIDTH,
+      align: 'right',
     });
+  if (invoice.paid_on) {
+    doc
+      .font('Helvetica-Bold')
+      .fillColor('#1a7f4b')
+      .text(`PAID ${shortDate(invoice.paid_on)}`, { width: CONTENT_WIDTH, align: 'right' })
+      .fillColor('#000000')
+      .font('Helvetica');
+  }
 
   // Bill to
-  let y = MARGIN + 70;
+  let y = Math.max(MARGIN + 70, doc.y + 8);
   doc.font('Helvetica-Bold').fontSize(10).fillColor('#555555').text('BILL TO', MARGIN, y);
   doc.fillColor('#000000').font('Helvetica-Bold').fontSize(11);
   y += 16;

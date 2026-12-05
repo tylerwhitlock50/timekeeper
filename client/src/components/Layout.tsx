@@ -77,6 +77,7 @@ function Rail({ onAppearance }: { onAppearance: () => void }) {
     clients: clients.filter((c) => !c.archived).length,
     invoices: invoices.length,
   };
+  const overdueCount = invoices.filter((i) => i.status === 'overdue').length;
 
   return (
     <aside className="rail">
@@ -101,6 +102,11 @@ function Rail({ onAppearance }: { onAppearance: () => void }) {
           >
             <Icon name={n.icon} />
             {n.label}
+            {n.count === 'invoices' && overdueCount > 0 && (
+              <span className="alert" title={`${overdueCount} overdue`}>
+                {overdueCount}
+              </span>
+            )}
             {n.count && <span className="count">{counts[n.count]}</span>}
           </NavLink>
         ))}
