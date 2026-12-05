@@ -98,6 +98,12 @@ export function InvoicesPage() {
           <h1>Invoices</h1>
           <p>Roll up unbilled time into a clean invoice and keep a record of what you’ve sent.</p>
         </div>
+        {invoices.length > 0 && (
+          <a className="btn ghost sm" href={api.invoices.exportUrl()} download>
+            <Icon name="download" size={14} />
+            Export CSV
+          </a>
+        )}
       </div>
 
       <div

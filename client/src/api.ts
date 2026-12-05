@@ -33,7 +33,11 @@ export interface EntryFilters {
   from?: string;
   to?: string;
   billed?: 'true' | 'false';
+  q?: string;
 }
+
+/** Browser time zone, so CSV exports render dates the way the UI does. */
+const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function query(params: Record<string, string | number | undefined>): string {
   const usp = new URLSearchParams();
@@ -86,6 +90,9 @@ export const api = {
     update: (id: number, body: Partial<Omit<TimeEntry, 'id'>>) =>
       patch<TimeEntry>(`/api/entries/${id}`, body),
     remove: (id: number) => del(`/api/entries/${id}`),
+    /** URL for the CSV download (same filters as list). */
+    exportUrl: (filters: EntryFilters = {}) =>
+      `/api/entries/export.csv${query({ ...filters, tz: browserTz() })}`,
   },
   invoices: {
     list: () => get<Invoice[]>('/api/invoices'),
@@ -93,5 +100,6 @@ export const api = {
     create: (body: { client_id: number; entry_ids: number[]; notes?: string }) =>
       post<InvoiceDetail>('/api/invoices', body),
     remove: (id: number) => del(`/api/invoices/${id}`),
+    exportUrl: () => `/api/invoices/export.csv${query({ tz: browserTz() })}`,
   },
 };

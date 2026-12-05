@@ -1,27 +1,60 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TimeEntry } from '@shared';
 import { api, type EntryFilters } from '../api';
 import { EntryForm } from '../components/EntryForm';
-import { fmtDateShort, fmtMoney, fmtMoneySmart, fmtTime } from '../lib/format';
-import { Field, Icon, useToast } from '../components/ui';
+import { fmtDateShort, fmtMoney, fmtMoneySmart, fmtTime, toDateInput } from '../lib/format';
+import { RANGE_PRESETS, describeRange, isRangeKey, resolveRange, type RangeKey } from '../lib/ranges';
+import { Field, Icon, Stat, useToast } from '../components/ui';
 
 export function EntriesPage() {
   const qc = useQueryClient();
   const toast = useToast();
-  const [clientId, setClientId] = useState<number | ''>('');
-  const [billed, setBilled] = useState<'' | 'true' | 'false'>('');
-  const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<TimeEntry | null>(null);
   const [showForm, setShowForm] = useState(false);
+
+  // Filters live in the URL so a view is linkable and survives reload.
+  const [params, setParams] = useSearchParams();
+  const rangeParam = params.get('range');
+  const range: RangeKey = isRangeKey(rangeParam) ? rangeParam : 'all';
+  const customFrom = params.get('from') ?? '';
+  const customTo = params.get('to') ?? '';
+  const clientId = Number(params.get('client')) || '';
+  const projectId = (clientId && Number(params.get('project'))) || '';
+  const statusParam = params.get('status');
+  const billed = statusParam === 'true' || statusParam === 'false' ? statusParam : '';
+  const search = params.get('q') ?? '';
+
+  const setFilters = (patch: Record<string, string | number | null>) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === null || v === '') next.delete(k);
+          else next.set(k, String(v));
+        }
+        return next;
+      },
+      { replace: true }
+    );
 
   const { data: clients = [] } = useQuery({
     queryKey: ['clients'],
     queryFn: () => api.clients.list(),
   });
+  const { data: projects = [] } = useQuery({
+    queryKey: ['projects', clientId],
+    queryFn: () => api.projects.list(clientId as number),
+    enabled: clientId !== '',
+  });
 
+  const dates = resolveRange(range, { from: customFrom, to: customTo });
   const filters: EntryFilters = {
     client_id: clientId === '' ? undefined : clientId,
+    project_id: projectId === '' ? undefined : projectId,
+    from: dates.from?.toISOString(),
+    to: dates.to?.toISOString(),
     billed: billed === '' ? undefined : billed,
   };
 
@@ -39,10 +72,11 @@ export function EntriesPage() {
     onError: (err) => alert(err.message),
   });
 
-  // Completed entries only; search filters client-side on description/client.
+  // Completed entries only; search filters client-side on description/client
+  // (the CSV export applies the same match server-side via `q`).
   let rows = entries.filter((e) => e.ended_at != null);
   if (search.trim()) {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     rows = rows.filter(
       (e) =>
         (e.description ?? '').toLowerCase().includes(q) ||
@@ -50,8 +84,31 @@ export function EntriesPage() {
     );
   }
 
-  const totalHours = rows.reduce((s, e) => s + (e.hours ?? 0), 0);
-  const totalAmount = rows.reduce((s, e) => s + (e.amount ?? 0), 0);
+  const sum = (list: TimeEntry[], k: 'hours' | 'amount') =>
+    list.reduce((s, e) => s + (e[k] ?? 0), 0);
+  const billedRows = rows.filter((e) => e.invoice_id != null);
+  const unbilledRows = rows.filter((e) => e.invoice_id == null);
+  const totalHours = sum(rows, 'hours');
+  const totalAmount = sum(rows, 'amount');
+
+  const exportUrl = api.entries.exportUrl({ ...filters, q: search.trim() || undefined });
+  const hasFilters = params.toString() !== '';
+
+  const pickRange = (key: RangeKey) => {
+    if (key === 'custom') {
+      // Seed the custom inputs from whatever range was showing.
+      const seed = range === 'all' ? resolveRange('month') : dates;
+      setFilters({
+        range: key,
+        from: customFrom || (seed.from ? toDateInput(seed.from) : null),
+        to:
+          customTo ||
+          (seed.to ? toDateInput(new Date(seed.to.getTime() - 86_400_000 / 2)) : null),
+      });
+    } else {
+      setFilters({ range: key === 'all' ? null : key, from: null, to: null });
+    }
+  };
 
   return (
     <div className="view-inner fadein">
@@ -61,25 +118,66 @@ export function EntriesPage() {
           <h1>Time entries</h1>
           <p>Every tracked session. Filter, edit, and get them ready to bill.</p>
         </div>
-        <button
-          className="btn primary"
-          onClick={() => {
-            setEditing(null);
-            setShowForm(true);
-          }}
-        >
-          <Icon name="plus" size={15} />
-          Add entry
-        </button>
+        <div className="phead-actions">
+          <a className="btn ghost" href={exportUrl} download title="Download the filtered entries as CSV">
+            <Icon name="download" size={15} />
+            Export CSV
+          </a>
+          <button
+            className="btn primary"
+            onClick={() => {
+              setEditing(null);
+              setShowForm(true);
+            }}
+          >
+            <Icon name="plus" size={15} />
+            Add entry
+          </button>
+        </div>
       </div>
 
       <div className="panel panel-pad" style={{ marginBottom: 18 }}>
         <div className="filterbar">
+          <Field label="Date range">
+            <select
+              className="inp"
+              value={range}
+              onChange={(e) => pickRange(e.target.value as RangeKey)}
+            >
+              {RANGE_PRESETS.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {range === 'custom' && (
+            <>
+              <Field label="From">
+                <input
+                  className="inp"
+                  type="date"
+                  value={customFrom}
+                  max={customTo || undefined}
+                  onChange={(e) => setFilters({ from: e.target.value })}
+                />
+              </Field>
+              <Field label="To">
+                <input
+                  className="inp"
+                  type="date"
+                  value={customTo}
+                  min={customFrom || undefined}
+                  onChange={(e) => setFilters({ to: e.target.value })}
+                />
+              </Field>
+            </>
+          )}
           <Field label="Client">
             <select
               className="inp"
               value={clientId}
-              onChange={(e) => setClientId(e.target.value ? Number(e.target.value) : '')}
+              onChange={(e) => setFilters({ client: e.target.value, project: null })}
             >
               <option value="">All clients</option>
               {clients.map((c) => (
@@ -89,11 +187,27 @@ export function EntriesPage() {
               ))}
             </select>
           </Field>
+          {clientId !== '' && projects.length > 0 && (
+            <Field label="Project">
+              <select
+                className="inp"
+                value={projectId}
+                onChange={(e) => setFilters({ project: e.target.value })}
+              >
+                <option value="">All projects</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Status">
             <select
               className="inp"
               value={billed}
-              onChange={(e) => setBilled(e.target.value as '' | 'true' | 'false')}
+              onChange={(e) => setFilters({ status: e.target.value })}
             >
               <option value="">All</option>
               <option value="false">Unbilled</option>
@@ -104,15 +218,45 @@ export function EntriesPage() {
             <input
               className="inp"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => setFilters({ q: e.target.value })}
               placeholder="Description or client…"
             />
           </Field>
           <div className="summary">
-            <b>{rows.length}</b> entries · <b>{totalHours.toFixed(2)}h</b> ·{' '}
-            <b>{fmtMoney(totalAmount)}</b>
+            <b>{describeRange(dates)}</b>
+            {hasFilters && (
+              <>
+                {' · '}
+                <button className="lbtn" onClick={() => setParams({}, { replace: true })}>
+                  Clear filters
+                </button>
+              </>
+            )}
           </div>
         </div>
+      </div>
+
+      <div className="stat-strip" style={{ marginBottom: 18 }}>
+        <Stat
+          k="Hours"
+          icon="timer"
+          value={totalHours.toFixed(2)}
+          unit="h"
+          sub={`${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}`}
+        />
+        <Stat k="Amount" icon="dollar" value={fmtMoney(totalAmount)} sub={describeRange(dates)} />
+        <Stat
+          k="Billed"
+          icon="invoice"
+          value={fmtMoney(sum(billedRows, 'amount'))}
+          sub={`${sum(billedRows, 'hours').toFixed(2)}h · ${billedRows.length} entries`}
+        />
+        <Stat
+          k="Unbilled"
+          icon="hourglass"
+          value={fmtMoney(sum(unbilledRows, 'amount'))}
+          sub={`${sum(unbilledRows, 'hours').toFixed(2)}h · ${unbilledRows.length} entries`}
+        />
       </div>
 
       <section className="panel">

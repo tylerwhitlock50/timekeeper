@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { ENTRY_SELECT } from '../entry-sql.js';
+import { csvMoney, sendCsv, toCsv, zonedFormatters } from '../csv.js';
+import type { TimeEntry } from '../types.js';
 import {
   entryCreate,
   entryPatch,
@@ -12,13 +14,15 @@ import {
 
 export const entriesRouter = Router();
 
-entriesRouter.get('/', async (req, res) => {
-  const f = parse(entryFilters, req.query);
-  const where: string[] = [];
+type EntryFilters = ReturnType<typeof entryFilters.parse>;
+
+/** Build the WHERE clause shared by the list and the CSV export. */
+function buildEntryWhere(f: EntryFilters, extra: string[] = []) {
+  const where: string[] = [...extra];
   const params: unknown[] = [];
   const add = (clause: string, value: unknown) => {
     params.push(value);
-    where.push(clause.replace('?', `$${params.length}`));
+    where.push(clause.replaceAll('?', `$${params.length}`));
   };
   if (f.client_id) add('te.client_id = ?', f.client_id);
   if (f.project_id) add('te.project_id = ?', f.project_id);
@@ -26,14 +30,59 @@ entriesRouter.get('/', async (req, res) => {
   if (f.to) add('te.started_at < ?', f.to);
   if (f.billed === 'true') where.push('te.invoice_id IS NOT NULL');
   if (f.billed === 'false') where.push('te.invoice_id IS NULL');
+  if (f.q) add(`(te.description ILIKE ? OR c.name ILIKE ?)`, `%${escapeLike(f.q)}%`);
+  return { sql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
 
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+
+entriesRouter.get('/', async (req, res) => {
+  const f = parse(entryFilters, req.query);
+  const { sql, params } = buildEntryWhere(f);
   const { rows } = await pool.query(
     `${ENTRY_SELECT}
-     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ${sql}
      ORDER BY te.started_at DESC`,
     params
   );
   res.json(rows);
+});
+
+// CSV for bookkeeping/taxes. Same filters as the list; completed entries only,
+// oldest first. `tz` (IANA name) controls how dates/times are rendered.
+entriesRouter.get('/export.csv', async (req, res) => {
+  const f = parse(entryFilters, req.query);
+  const z = zonedFormatters(req.query.tz);
+  const { sql, params } = buildEntryWhere(f, ['te.ended_at IS NOT NULL']);
+  const { rows } = await pool.query<TimeEntry>(
+    `${ENTRY_SELECT}
+     ${sql}
+     ORDER BY te.started_at ASC`,
+    params
+  );
+  const csv = toCsv(
+    ['date', 'start', 'end', 'client', 'project', 'description', 'hours', 'rate', 'amount', 'billed', 'invoice_number'],
+    rows.map((e) => [
+      z.date(e.started_at),
+      z.time(e.started_at),
+      z.time(e.ended_at!),
+      e.client_name,
+      e.project_name,
+      e.description,
+      e.hours == null ? '' : Number(e.hours).toFixed(2),
+      csvMoney(e.rate),
+      csvMoney(e.amount),
+      e.invoice_id != null ? 'yes' : 'no',
+      e.invoice_number,
+    ])
+  );
+  // `to` is exclusive, so the last day in the range is the day before it.
+  const range = [
+    f.from ? z.date(f.from) : 'start',
+    f.to ? z.date(new Date(f.to.getTime() - 1)) : 'now',
+  ].join('_to_');
+  const name = f.from || f.to ? `timekeeper-entries-${range}.csv` : `timekeeper-entries-all-${z.date(new Date())}.csv`;
+  sendCsv(res, name, csv);
 });
 
 entriesRouter.post('/', async (req, res) => {

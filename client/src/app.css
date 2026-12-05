@@ -421,6 +421,8 @@ textarea.inp { resize: vertical; min-height: 64px; }
 .filterbar .field { min-width: 150px; }
 .filterbar .summary { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); padding-bottom: 11px; }
 .filterbar .summary b { color: var(--text); }
+.phead-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+a.btn { text-decoration: none; }
 
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px,1fr)); gap: var(--gap); }
 
@@ -558,6 +560,7 @@ textarea.inp { resize: vertical; min-height: 64px; }
   .phead h1 { font-size: 30px; }
   .phead p { font-size: 13.5px; }
   .phead .btn { width: 100%; }
+  .phead-actions { width: 100%; flex-direction: column; }
 
   /* stats: 2-up, override inline grid templates */
   .stat-strip { grid-template-columns: 1fr 1fr !important; gap: 12px; }

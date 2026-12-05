@@ -99,6 +99,7 @@ export const entryFilters = z.object({
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   billed: z.enum(['true', 'false']).optional(),
+  q: z.string().trim().optional(),
 });
 
 export const invoiceCreate = z.object({

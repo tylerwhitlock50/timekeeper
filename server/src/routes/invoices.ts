@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import type { Request, Response } from 'express';
 import { pool, withTransaction } from '../db/pool.js';
 import { ENTRY_SELECT, ENTRY_AMOUNT_SQL } from '../entry-sql.js';
 import { invoiceCreate, parse, idParam, HttpError } from '../validation.js';
 import { renderInvoicePdf } from '../pdf/invoice-pdf.js';
+import { csvMoney, sendCsv, toCsv, zonedFormatters } from '../csv.js';
 import type { InvoiceDetail, TimeEntry } from '../types.js';
 
 export const invoicesRouter = Router();
@@ -18,6 +20,9 @@ invoicesRouter.get('/', async (_req, res) => {
   const { rows } = await pool.query(`${INVOICE_SELECT} ORDER BY i.id DESC`);
   res.json(rows);
 });
+
+// Registered before '/:id' so "export.csv" isn't parsed as an id.
+invoicesRouter.get('/export.csv', exportInvoicesCsv);
 
 invoicesRouter.post('/', async (req, res) => {
   const body = parse(invoiceCreate, req.body);
@@ -95,3 +100,14 @@ invoicesRouter.delete('/:id', async (req, res) => {
   if (result.rowCount === 0) throw new HttpError(404, 'invoice not found');
   res.status(204).end();
 });
+
+// Invoice register as CSV, oldest first (handler registered above '/:id').
+async function exportInvoicesCsv(req: Request, res: Response) {
+  const z = zonedFormatters(req.query.tz);
+  const { rows } = await pool.query(`${INVOICE_SELECT} ORDER BY i.issue_date, i.id`);
+  const csv = toCsv(
+    ['invoice_number', 'client', 'issue_date', 'total', 'entry_count'],
+    rows.map((i) => [i.invoice_number, i.client_name, i.issue_date, csvMoney(i.total), i.entry_count])
+  );
+  sendCsv(res, `timekeeper-invoices-${z.date(new Date())}.csv`, csv);
+}
