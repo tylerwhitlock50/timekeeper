@@ -53,3 +53,17 @@ export interface InvoiceDetail extends Invoice {
   address: string | null;
   entries: TimeEntry[];
 }
+
+export interface BusinessSettings {
+  id: 1;
+  business_name: string;
+  business_address: string | null;
+  business_email: string | null;
+  business_phone: string | null;
+  tax_id: string | null;
+  payment_instructions: string | null; // ACH / Venmo / check details
+  invoice_footer: string | null;
+  invoice_prefix: string; // invoice numbers are PREFIX-YYYY-NNNN
+  default_terms_days: number;
+  updated_at: string;
+}

@@ -118,6 +118,14 @@ function Rail({ onAppearance }: { onAppearance: () => void }) {
           <div className="k">Unbilled</div>
           <div className="v">{fmtMoneySmart(Math.round(unbilled))}</div>
         </div>
+        <NavLink
+          to="/settings"
+          className={({ isActive }) => 'lbtn row gap8' + (isActive ? ' active' : '')}
+          style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
+        >
+          <Icon name="briefcase" size={13} />
+          Business settings
+        </NavLink>
         <button className="lbtn row gap8" onClick={onAppearance} style={{ alignSelf: 'flex-start' }}>
           <Icon name="sliders" size={13} />
           Appearance

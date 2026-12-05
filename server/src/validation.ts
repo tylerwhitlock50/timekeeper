@@ -106,3 +106,29 @@ export const invoiceCreate = z.object({
   entry_ids: z.array(z.number().int().positive()).min(1),
   notes: z.string().nullish(),
 });
+
+// Blank optional text is stored as NULL so the PDF can simply skip it.
+const optionalText = z
+  .string()
+  .nullable()
+  .transform((s) => (s === null || s.trim() === '' ? null : s.trim()));
+
+export const settingsPatch = z
+  .object({
+    business_name: z.string().trim().min(1),
+    business_address: optionalText,
+    business_email: optionalText,
+    business_phone: optionalText,
+    tax_id: optionalText,
+    payment_instructions: optionalText,
+    invoice_footer: optionalText,
+    // Letters, digits and inner dashes only: it is used in a LIKE pattern.
+    invoice_prefix: z
+      .string()
+      .trim()
+      .max(12)
+      .regex(/^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/, 'use letters, digits and dashes only'),
+    default_terms_days: z.number().int().min(0).max(365),
+  })
+  .partial()
+  .strict();

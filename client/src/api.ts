@@ -1,4 +1,11 @@
-import type { Client, Project, TimeEntry, Invoice, InvoiceDetail } from '@shared';
+import type {
+  BusinessSettings,
+  Client,
+  Project,
+  TimeEntry,
+  Invoice,
+  InvoiceDetail,
+} from '@shared';
 
 export class ApiError extends Error {
   constructor(
@@ -93,5 +100,10 @@ export const api = {
     create: (body: { client_id: number; entry_ids: number[]; notes?: string }) =>
       post<InvoiceDetail>('/api/invoices', body),
     remove: (id: number) => del(`/api/invoices/${id}`),
+  },
+  settings: {
+    get: () => get<BusinessSettings>('/api/settings'),
+    update: (body: Partial<Omit<BusinessSettings, 'id' | 'updated_at'>>) =>
+      patch<BusinessSettings>('/api/settings', body),
   },
 };

@@ -1,10 +1,12 @@
 import PDFDocument from 'pdfkit';
 import type { Writable } from 'node:stream';
-import type { InvoiceDetail } from '../types.js';
+import type { BusinessSettings, InvoiceDetail } from '../types.js';
 
 const MARGIN = 50;
 const PAGE_WIDTH = 612; // US Letter
+const PAGE_HEIGHT = 792;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
+const FOOTER_Y = PAGE_HEIGHT - 44; // inside the bottom margin, below the 730 table limit
 
 // Table column layout: Date | Description | Hours | Rate | Amount
 const COL = {
@@ -25,12 +27,35 @@ const shortDate = (iso: string) =>
     day: 'numeric',
   });
 
-export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
+export function renderInvoicePdf(
+  invoice: InvoiceDetail,
+  settings: BusinessSettings,
+  out: Writable
+): void {
   const doc = new PDFDocument({ size: 'LETTER', margin: MARGIN });
   doc.pipe(out);
 
-  // Header
-  doc.font('Helvetica-Bold').fontSize(24).text('TW-Analytics', MARGIN, MARGIN);
+  // Header: business identity on the left, invoice meta on the right.
+  const brandWidth = CONTENT_WIDTH * 0.6;
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(24)
+    .text(settings.business_name, MARGIN, MARGIN, { width: brandWidth });
+  const fromLines = [
+    ...(settings.business_address ? settings.business_address.split(/\r?\n/) : []),
+    ...[settings.business_email, settings.business_phone].filter(
+      (v): v is string => !!v
+    ),
+    ...(settings.tax_id ? [`Tax ID: ${settings.tax_id}`] : []),
+  ];
+  doc.font('Helvetica').fontSize(9).fillColor('#555555');
+  let headerBottom = doc.y;
+  for (const line of fromLines) {
+    doc.text(line, MARGIN, headerBottom, { width: brandWidth });
+    headerBottom = doc.y;
+  }
+  doc.fillColor('#000000');
+
   doc
     .font('Helvetica')
     .fontSize(10)
@@ -48,7 +73,7 @@ export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
     });
 
   // Bill to
-  let y = MARGIN + 70;
+  let y = Math.max(MARGIN + 70, headerBottom + 20);
   doc.font('Helvetica-Bold').fontSize(10).fillColor('#555555').text('BILL TO', MARGIN, y);
   doc.fillColor('#000000').font('Helvetica-Bold').fontSize(11);
   y += 16;
@@ -120,6 +145,48 @@ export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
       .fontSize(9.5)
       .fillColor('#000000')
       .text(invoice.notes, MARGIN, doc.y + 2, { width: CONTENT_WIDTH });
+    y = doc.y;
+  }
+
+  // Payment instructions
+  if (settings.payment_instructions) {
+    y += 28;
+    doc.font('Helvetica').fontSize(9.5);
+    const blockHeight =
+      14 + doc.heightOfString(settings.payment_instructions, { width: CONTENT_WIDTH });
+    if (y + blockHeight > FOOTER_Y - 12) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(9)
+      .fillColor('#555555')
+      .text('PAYMENT INSTRUCTIONS', MARGIN, y);
+    doc
+      .font('Helvetica')
+      .fontSize(9.5)
+      .fillColor('#000000')
+      .text(settings.payment_instructions, MARGIN, doc.y + 2, { width: CONTENT_WIDTH });
+  }
+
+  // Footer, pinned to the bottom of the last page.
+  if (settings.invoice_footer) {
+    // Drawing inside the bottom margin would otherwise trigger an automatic page break.
+    const bottomMargin = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    doc
+      .font('Helvetica')
+      .fontSize(8.5)
+      .fillColor('#777777')
+      .text(settings.invoice_footer, MARGIN, FOOTER_Y, {
+        width: CONTENT_WIDTH,
+        align: 'center',
+        height: PAGE_HEIGHT - FOOTER_Y - 20,
+        ellipsis: true,
+      });
+    doc.page.margins.bottom = bottomMargin;
+    doc.fillColor('#000000');
   }
 
   doc.end();

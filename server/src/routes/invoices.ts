@@ -3,6 +3,7 @@ import { pool, withTransaction } from '../db/pool.js';
 import { ENTRY_SELECT, ENTRY_AMOUNT_SQL } from '../entry-sql.js';
 import { invoiceCreate, parse, idParam, HttpError } from '../validation.js';
 import { renderInvoicePdf } from '../pdf/invoice-pdf.js';
+import { loadSettings } from './settings.js';
 import type { InvoiceDetail, TimeEntry } from '../types.js';
 
 export const invoicesRouter = Router();
@@ -42,12 +43,14 @@ invoicesRouter.post('/', async (req, res) => {
       [body.entry_ids]
     );
 
+    const prefixResult = await tx.query(`SELECT invoice_prefix FROM settings WHERE id = 1`);
+    const prefix: string = prefixResult.rows[0]?.invoice_prefix ?? 'TW';
     const year = new Date().getFullYear();
     const countResult = await tx.query(
       `SELECT count(*)::int AS n FROM invoices WHERE invoice_number LIKE $1`,
-      [`TW-${year}-%`]
+      [`${prefix}-${year}-%`]
     );
-    const invoiceNumber = `TW-${year}-${String(countResult.rows[0].n + 1).padStart(4, '0')}`;
+    const invoiceNumber = `${prefix}-${year}-${String(countResult.rows[0].n + 1).padStart(4, '0')}`;
 
     const inserted = await tx.query(
       `INSERT INTO invoices (invoice_number, client_id, total, notes)
@@ -80,12 +83,13 @@ invoicesRouter.get('/:id', async (req, res) => {
 
 invoicesRouter.get('/:id/pdf', async (req, res) => {
   const invoice = await loadInvoiceDetail(idParam(req.params.id));
+  const settings = await loadSettings();
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader(
     'Content-Disposition',
     `inline; filename="${invoice.invoice_number}.pdf"`
   );
-  renderInvoicePdf(invoice, res);
+  renderInvoicePdf(invoice, settings, res);
 });
 
 invoicesRouter.delete('/:id', async (req, res) => {

@@ -7,6 +7,7 @@ import { TimerPage } from './pages/TimerPage';
 import { EntriesPage } from './pages/EntriesPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { InvoicesPage } from './pages/InvoicesPage';
+import { SettingsPage } from './pages/SettingsPage';
 import './app.css';
 
 const queryClient = new QueryClient({
@@ -25,6 +26,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="/entries" element={<EntriesPage />} />
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/invoices" element={<InvoicesPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
           </Route>
         </Routes>
       </BrowserRouter>
