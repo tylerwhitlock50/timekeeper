@@ -7,8 +7,29 @@ export interface Client {
   email: string | null;
   address: string | null;
   default_rate: number;
+  monthly_hours_budget: number | null;
+  budget_kind: BudgetKind | null;
   archived: boolean;
   created_at: string;
+}
+
+/** cap = don't exceed; retainer = target hours to deliver. */
+export type BudgetKind = 'cap' | 'retainer';
+
+export type BudgetState = 'ok' | 'warning' | 'over' | 'under-pace';
+
+/** GET /api/clients/budget-status: one row per active client with a budget. */
+export interface ClientBudgetStatus {
+  client_id: number;
+  client_name: string;
+  month: string; // 'YYYY-MM'
+  budget_kind: BudgetKind;
+  budget_hours: number;
+  used_hours: number; // completed entries + running timer so far
+  percent: number; // used / budget * 100, 1dp
+  month_elapsed: number; // 0..1 fraction of the month that has passed
+  projected_hours: number; // month-end hours at the current pace
+  state: BudgetState;
 }
 
 export interface Project {

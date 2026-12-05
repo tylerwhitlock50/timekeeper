@@ -9,6 +9,7 @@ import {
   startOfTodayMs,
 } from '../lib/format';
 import { Field, Icon, Stat, useTick, useToast } from '../components/ui';
+import { BudgetLine, fmtH, useBudgetStatus } from '../components/budget';
 
 const HOUR = 3_600_000;
 
@@ -29,6 +30,9 @@ export function TimerPage() {
     queryKey: ['entries', 'all'],
     queryFn: () => api.entries.list(),
   });
+
+  const { data: budgets = [] } = useBudgetStatus(!!running);
+  const budgetFor = (id: number | '' | undefined) => budgets.find((b) => b.client_id === id);
 
   const [clientId, setClientId] = useState<number | ''>('');
   const [projectId, setProjectId] = useState<number | ''>('');
@@ -51,14 +55,22 @@ export function TimerPage() {
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['timer'] });
     qc.invalidateQueries({ queryKey: ['entries'] });
+    qc.invalidateQueries({ queryKey: ['budget-status'] });
   };
 
   const start = useMutation({
     mutationFn: api.timer.start,
-    onSuccess: () => {
+    onSuccess: (entry, vars) => {
       setDescription('');
       invalidate();
-      toast('Clocked in — timer running');
+      const b = budgetFor(vars.client_id);
+      if (b && b.budget_kind === 'cap' && b.state === 'over') {
+        toast(
+          `Heads up: ${entry.client_name} is already over its cap (${fmtH(b.used_hours)} / ${fmtH(b.budget_hours)} h)`
+        );
+      } else {
+        toast('Clocked in — timer running');
+      }
     },
     onError: (err, vars) => {
       if (err instanceof ApiError && err.status === 409) {
@@ -159,6 +171,9 @@ export function TimerPage() {
             <span className="dot"></span>
             <span>{fmtMoneySmart(running.rate)}/HR</span>
           </div>
+          {budgetFor(running.client_id) && (
+            <BudgetLine status={budgetFor(running.client_id)!} />
+          )}
 
           <input
             className="hero-desc-inp"
@@ -255,6 +270,7 @@ export function TimerPage() {
                 Select a client to begin
               </span>
             )}
+            {budgetFor(clientId) && <BudgetLine status={budgetFor(clientId)!} />}
           </div>
         </section>
       )}

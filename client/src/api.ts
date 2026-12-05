@@ -1,4 +1,5 @@
 import type { Client, Project, TimeEntry, Invoice, InvoiceDetail } from '@shared';
+import type { ClientBudgetStatus } from '@shared';
 
 export class ApiError extends Error {
   constructor(
@@ -52,6 +53,14 @@ export const api = {
       post<Client>('/api/clients', body),
     update: (id: number, body: Partial<Client>) =>
       patch<Client>(`/api/clients/${id}`, body),
+    /** Month defaults to the current one; boundaries use the browser's time zone. */
+    budgetStatus: (month?: string) =>
+      get<ClientBudgetStatus[]>(
+        `/api/clients/budget-status${query({
+          month,
+          tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })}`
+      ),
   },
   projects: {
     list: (clientId?: number) =>

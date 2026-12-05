@@ -42,6 +42,9 @@ Useful scripts:
   (override per entry). Changing a client's rate never rewrites history.
 - **Billed = attached to an invoice.** Billed entries are locked; void the
   invoice to unlock them. Voiding returns entries to unbilled automatically.
+- A client can have a **monthly hour budget**: a *cap* (don't exceed) or a
+  *retainer* (hours to deliver). Entries count toward the month they started
+  in; client cards show used / budget, an even-pace marker and a projection.
 - Invoice PDFs are **regenerated on demand** from the locked entries, so past
   invoices can always be re-downloaded.
 

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Client, Project, TimeEntry } from '@shared';
+import type { BudgetKind, Client, ClientBudgetStatus, Project, TimeEntry } from '@shared';
 import { api } from '../api';
 import { fmtMoneySmart } from '../lib/format';
 import { Field, Icon, Modal, useToast } from '../components/ui';
+import { BudgetBar, useBudgetStatus } from '../components/budget';
 
 export function ClientsPage() {
   const qc = useQueryClient();
@@ -19,10 +20,12 @@ export function ClientsPage() {
     queryKey: ['entries', 'all'],
     queryFn: () => api.entries.list(),
   });
+  const { data: budgets = [] } = useBudgetStatus();
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['clients'] });
     qc.invalidateQueries({ queryKey: ['projects'] });
+    qc.invalidateQueries({ queryKey: ['budget-status'] });
   };
 
   const [adding, setAdding] = useState(false);
@@ -35,6 +38,7 @@ export function ClientsPage() {
       client={c}
       projects={projects.filter((p) => p.client_id === c.id)}
       entries={entries.filter((e) => e.client_id === c.id && e.ended_at)}
+      budget={budgets.find((b) => b.client_id === c.id)}
       onChange={invalidate}
     />
   );
@@ -83,11 +87,13 @@ function ClientCard({
   client,
   projects,
   entries,
+  budget,
   onChange,
 }: {
   client: Client;
   projects: Project[];
   entries: TimeEntry[];
+  budget?: ClientBudgetStatus;
   onChange: () => void;
 }) {
   const toast = useToast();
@@ -153,6 +159,8 @@ function ClientCard({
             <span className="badge pos dot">{fmtMoneySmart(Math.round(unbilled))} unbilled</span>
           )}
         </div>
+
+        {budget && <BudgetBar status={budget} />}
 
         <div className="cc-projects">
           <span
@@ -248,6 +256,12 @@ function ClientEditor({
   const [email, setEmail] = useState(client?.email ?? '');
   const [address, setAddress] = useState(client?.address ?? '');
   const [rate, setRate] = useState(client ? String(client.default_rate) : '');
+  const [budgetHours, setBudgetHours] = useState(
+    client?.monthly_hours_budget != null ? String(client.monthly_hours_budget) : ''
+  );
+  const [budgetKind, setBudgetKind] = useState<BudgetKind>(client?.budget_kind ?? 'cap');
+
+  const hasBudget = budgetHours !== '' && parseFloat(budgetHours) > 0;
 
   const save = useMutation({
     mutationFn: () => {
@@ -257,6 +271,9 @@ function ClientEditor({
         email: email || null,
         address: address || null,
         default_rate: rate === '' ? 0 : parseFloat(rate),
+        // Blank or 0 clears the budget.
+        monthly_hours_budget: hasBudget ? parseFloat(budgetHours) : null,
+        budget_kind: hasBudget ? budgetKind : null,
       };
       return client ? api.clients.update(client.id, body) : api.clients.create(body);
     },
@@ -324,6 +341,28 @@ function ClientEditor({
         </Field>
         <Field label="Email">
           <input className="inp" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+        <Field label="Monthly hours" opt="optional budget">
+          <input
+            className="inp mono"
+            type="number"
+            step="0.5"
+            min="0"
+            value={budgetHours}
+            onChange={(e) => setBudgetHours(e.target.value)}
+            placeholder="No budget"
+          />
+        </Field>
+        <Field label="Budget type">
+          <select
+            className="inp"
+            value={budgetKind}
+            disabled={!hasBudget}
+            onChange={(e) => setBudgetKind(e.target.value as BudgetKind)}
+          >
+            <option value="cap">Cap: don't exceed</option>
+            <option value="retainer">Retainer: hours to deliver</option>
+          </select>
         </Field>
         <Field label="Billing address" opt="on invoices" span>
           <textarea

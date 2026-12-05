@@ -30,6 +30,8 @@ export function idParam(raw: string): number {
 }
 
 const rate = z.number().nonnegative().multipleOf(0.01);
+const budgetHours = z.number().positive().max(9999.99).multipleOf(0.01);
+const budgetKind = z.enum(['cap', 'retainer']);
 
 export const clientCreate = z.object({
   name: z.string().trim().min(1),
@@ -37,6 +39,8 @@ export const clientCreate = z.object({
   email: z.string().nullish(),
   address: z.string().nullish(),
   default_rate: rate.default(0),
+  monthly_hours_budget: budgetHours.nullish(),
+  budget_kind: budgetKind.nullish(),
 });
 
 export const clientPatch = z
@@ -46,9 +50,20 @@ export const clientPatch = z
     email: z.string().nullable(),
     address: z.string().nullable(),
     default_rate: rate,
+    monthly_hours_budget: budgetHours.nullable(),
+    budget_kind: budgetKind.nullable(),
     archived: z.boolean(),
   })
   .partial();
+
+export const budgetStatusQuery = z.object({
+  month: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'expected YYYY-MM')
+    .optional(),
+  // IANA zone for month boundaries (e.g. America/Denver); defaults to the DB session zone.
+  tz: z.string().max(64).optional(),
+});
 
 export const projectCreate = z.object({
   client_id: z.number().int().positive(),
