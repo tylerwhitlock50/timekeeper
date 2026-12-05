@@ -44,6 +44,9 @@ Useful scripts:
   invoice to unlock them. Voiding returns entries to unbilled automatically.
 - Invoice PDFs are **regenerated on demand** from the locked entries, so past
   invoices can always be re-downloaded.
+- **Reports** (`/reports`, `GET /api/reports/summary`) aggregate completed
+  entries by client, project, week/month and weekday, bucketed in your browser's
+  time zone, using the same per-entry hour/amount rounding as invoices.
 
 ## Deploying to the Linux box
 

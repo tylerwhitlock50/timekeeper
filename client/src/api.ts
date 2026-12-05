@@ -1,4 +1,5 @@
 import type { Client, Project, TimeEntry, Invoice, InvoiceDetail } from '@shared';
+import type { ReportGroup, ReportSummary } from '@shared';
 
 export class ApiError extends Error {
   constructor(
@@ -94,4 +95,17 @@ export const api = {
       post<InvoiceDetail>('/api/invoices', body),
     remove: (id: number) => del(`/api/invoices/${id}`),
   },
+  reports: {
+    summary: (params: ReportParams) =>
+      get<ReportSummary>(`/api/reports/summary${query({ ...params })}`),
+  },
 };
+
+export interface ReportParams {
+  from: string; // ISO timestamp, inclusive
+  to: string; // ISO timestamp, exclusive
+  group: ReportGroup;
+  tz?: string;
+  client_id?: number;
+  limit?: number;
+}

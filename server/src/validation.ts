@@ -106,3 +106,12 @@ export const invoiceCreate = z.object({
   entry_ids: z.array(z.number().int().positive()).min(1),
   notes: z.string().nullish(),
 });
+
+export const reportFilters = z.object({
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  group: z.enum(['month', 'week']).default('month'),
+  client_id: z.coerce.number().int().positive().optional(),
+  tz: z.string().trim().min(1).max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
+});

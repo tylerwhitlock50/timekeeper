@@ -4,6 +4,7 @@ import { clientsRouter, projectsRouter } from './routes/clients.js';
 import { timerRouter } from './routes/timer.js';
 import { entriesRouter } from './routes/entries.js';
 import { invoicesRouter } from './routes/invoices.js';
+import { reportsRouter } from './routes/reports.js';
 import { serveStatic } from './static.js';
 import { HttpError } from './validation.js';
 
@@ -19,6 +20,7 @@ export function createApp() {
   app.use('/api/timer', timerRouter);
   app.use('/api/entries', entriesRouter);
   app.use('/api/invoices', invoicesRouter);
+  app.use('/api/reports', reportsRouter);
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'not found' });

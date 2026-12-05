@@ -18,6 +18,7 @@ const NAV: { to: string; label: string; icon: IconName; count?: 'entries' | 'cli
   { to: '/entries', label: 'Entries', icon: 'list', count: 'entries' },
   { to: '/clients', label: 'Clients', icon: 'users', count: 'clients' },
   { to: '/invoices', label: 'Invoices', icon: 'invoice', count: 'invoices' },
+  { to: '/reports', label: 'Reports', icon: 'chart' },
 ];
 
 export function Layout() {

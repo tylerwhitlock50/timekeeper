@@ -53,3 +53,68 @@ export interface InvoiceDetail extends Invoice {
   address: string | null;
   entries: TimeEntry[];
 }
+
+// ---- Reports (/api/reports/summary) ----
+
+export type ReportGroup = 'month' | 'week';
+
+export interface ReportTotals {
+  hours: number;
+  amount: number; // billable value of tracked time
+  billed: number; // portion already on an invoice
+  unbilled: number;
+  effective_rate: number | null; // amount / hours; null when no hours
+  entry_count: number;
+  client_count: number;
+}
+
+export interface ReportClientRow {
+  client_id: number;
+  client_name: string;
+  hours: number;
+  amount: number;
+  billed: number;
+  unbilled: number;
+  entry_count: number;
+  share: number; // 0..1 share of hours in range
+}
+
+export interface ReportProjectRow {
+  project_id: number | null; // null = time logged without a project
+  project_name: string | null;
+  client_id: number;
+  client_name: string;
+  hours: number;
+  amount: number;
+  entry_count: number;
+  share: number; // 0..1 share of hours in range
+}
+
+export interface ReportPeriodRow {
+  period_start: string; // 'YYYY-MM-DD' (local to the requested tz)
+  hours: number;
+  amount: number;
+  billed: number;
+}
+
+export interface ReportWeekdayRow {
+  weekday: number; // ISO: 1 = Monday … 7 = Sunday
+  hours: number;
+  amount: number;
+}
+
+export interface ReportSummary {
+  range: {
+    from: string;
+    to: string;
+    group: ReportGroup;
+    tz: string;
+    client_id: number | null;
+  };
+  totals: ReportTotals;
+  previous: ReportTotals; // same-length window immediately before `from`
+  by_client: ReportClientRow[];
+  by_project: ReportProjectRow[];
+  by_period: ReportPeriodRow[];
+  by_weekday: ReportWeekdayRow[];
+}

@@ -464,6 +464,58 @@ textarea.inp { resize: vertical; min-height: 64px; }
 .invchip { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); }
 
 /* ============================================================
+   REPORTS
+   ============================================================ */
+.rpt-presets { flex-wrap: wrap; }
+.rpt-unbilled { color: var(--live); }
+.rpt-split { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: var(--gap); }
+.rpt-focus { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rpt-legend { display: inline-flex; align-items: center; gap: 7px; color: var(--faint); }
+.rpt-legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-left: 6px; }
+.rpt-legend i.billed, .chart-bar i.billed { background: var(--accent); }
+.rpt-legend i.unbilled, .chart-bar i.unbilled { background: rgba(var(--live-rgb), 0.55); }
+
+/* share bars (by-client / by-project / weekday) */
+.share { display: flex; align-items: center; gap: 10px; }
+.share-track { flex: 1; height: 6px; border-radius: 99px; background: var(--bg-3); overflow: hidden; min-width: 40px; }
+.share-track i { display: block; height: 100%; border-radius: 99px; background: var(--accent); opacity: 0.85; }
+.share-pct { font-family: var(--mono); font-size: 11.5px; color: var(--muted); width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* period bar chart */
+.chart { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 220px auto; column-gap: 12px; }
+.chart-axis {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
+  font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.chart-axis span { line-height: 1; }
+.chart-axis span:first-child { translate: 0 -50%; }
+.chart-axis span:last-child { translate: 0 50%; }
+.chart-plot { position: relative; min-width: 0; }
+.chart-grid { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+.chart-grid i { display: block; height: 1px; background: var(--line); }
+.chart-grid i:last-child { background: var(--line-2); }
+.chart-bars { position: absolute; inset: 0; display: flex; align-items: stretch; gap: 4px; }
+.chart-col { flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; cursor: default; border-radius: 4px; transition: background .12s; }
+.chart-col:hover, .chart-col.on { background: rgba(255,255,255,0.03); }
+.chart-bar {
+  width: 100%; max-width: 44px; display: flex; flex-direction: column;
+  border-radius: 4px 4px 0 0; overflow: hidden; transition: height .25s ease;
+}
+.chart-bar i { display: block; flex-basis: 0; min-height: 0; }
+.chart-col.on .chart-bar { filter: brightness(1.15); }
+.chart-x { display: flex; gap: 4px; margin-top: 8px; }
+.chart-x span {
+  flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: visible;
+  font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+}
+
+/* weekday distribution */
+.wkday { display: flex; flex-direction: column; gap: 12px; }
+.wkday-row { display: grid; grid-template-columns: 34px 1fr 52px; align-items: center; gap: 10px; }
+.wkday-k { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.wkday-v { font-family: var(--mono); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ============================================================
    MODAL
    ============================================================ */
 .overlay {
@@ -575,6 +627,12 @@ textarea.inp { resize: vertical; min-height: 64px; }
 
   .grid-2 { grid-template-columns: 1fr; }
 
+  .rpt-split { grid-template-columns: 1fr; }
+  .chart { grid-template-rows: 170px auto; column-gap: 8px; }
+  .chart-bars, .chart-x { gap: 2px; }
+  .panel-head:has(.rpt-focus) { flex-wrap: wrap; }
+  .rpt-focus { order: 3; flex-basis: 100%; margin-left: 0; }
+
   /* wide tables scroll horizontally inside their panel */
   .panel { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .tbl { min-width: 600px; }
@@ -593,7 +651,7 @@ textarea.inp { resize: vertical; min-height: 64px; }
 
   /* bottom tab bar */
   .mobnav {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 150;
     background: rgba(10,11,14,0.92); backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
