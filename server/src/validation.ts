@@ -101,8 +101,87 @@ export const entryFilters = z.object({
   billed: z.enum(['true', 'false']).optional(),
 });
 
-export const invoiceCreate = z.object({
+export const invoiceCreate = z
+  .object({
+    client_id: z.number().int().positive(),
+    entry_ids: z.array(z.number().int().positive()).default([]),
+    charge_ids: z.array(z.number().int().positive()).default([]),
+    notes: z.string().nullish(),
+  })
+  .refine((b) => b.entry_ids.length + b.charge_ids.length > 0, {
+    message: 'select at least one entry or charge',
+  });
+
+// ---------- charges ----------
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
+const money = z.number().multipleOf(0.01);
+const quantity = z.number().positive().multipleOf(0.01);
+const chargeCategory = z.enum(['reimbursement', 'subscription', 'fixed_fee', 'other']);
+
+export const chargeCreate = z.object({
   client_id: z.number().int().positive(),
-  entry_ids: z.array(z.number().int().positive()).min(1),
+  project_id: z.number().int().positive().nullish(),
+  description: z.string().trim().min(1),
+  category: chargeCategory.default('other'),
+  charge_date: isoDate,
+  quantity: quantity.default(1),
+  unit_amount: money,
+  reference: z.string().nullish(),
+});
+
+export const chargePatch = z
+  .object({
+    client_id: z.number().int().positive(),
+    project_id: z.number().int().positive().nullable(),
+    description: z.string().trim().min(1),
+    category: chargeCategory,
+    charge_date: isoDate,
+    quantity,
+    unit_amount: money,
+    reference: z.string().nullable(),
+    amount_confirmed: z.literal(true), // confirm an estimate without changing it
+  })
+  .partial();
+
+export const chargeFilters = z.object({
+  client_id: z.coerce.number().int().positive().optional(),
+  billed: z.enum(['true', 'false']).optional(),
+  from: isoDate.optional(), // inclusive
+  to: isoDate.optional(), // inclusive
+});
+
+const frequency = z.enum(['monthly', 'quarterly', 'yearly']);
+const dayOfMonth = z.number().int().min(1).max(28);
+
+export const recurringCreate = z.object({
+  client_id: z.number().int().positive(),
+  project_id: z.number().int().positive().nullish(),
+  description: z.string().trim().min(1),
+  category: chargeCategory.default('reimbursement'),
+  quantity: quantity.default(1),
+  unit_amount: money,
+  frequency: frequency.default('monthly'),
+  day_of_month: dayOfMonth.optional(), // defaults to start_date's day, capped at 28
+  start_date: isoDate,
+  end_date: isoDate.nullish(),
   notes: z.string().nullish(),
 });
+
+export const recurringPatch = z
+  .object({
+    client_id: z.number().int().positive(),
+    project_id: z.number().int().positive().nullable(),
+    description: z.string().trim().min(1),
+    category: chargeCategory,
+    quantity,
+    unit_amount: money,
+    frequency,
+    day_of_month: dayOfMonth,
+    start_date: isoDate,
+    end_date: isoDate.nullable(),
+    next_date: isoDate,
+    active: z.boolean(),
+    notes: z.string().nullable(),
+  })
+  .partial();

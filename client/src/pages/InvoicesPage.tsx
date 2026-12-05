@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { fmtDate, fmtDateShort, fmtMoney, fmtMoneySmart } from '../lib/format';
+import type { Charge, InvoiceDetail } from '@shared';
+import { fmtDayShort, isEstimate } from '../lib/charges';
 import { Field, Icon, Modal, Stat, useToast } from '../components/ui';
 
 export function InvoicesPage() {
@@ -20,9 +22,14 @@ export function InvoicesPage() {
     queryKey: ['entries', 'all'],
     queryFn: () => api.entries.list(),
   });
+  const { data: allUnbilledCharges = [] } = useQuery({
+    queryKey: ['charges', 'unbilled'],
+    queryFn: () => api.charges.list({ billed: 'false' }),
+  });
 
   const [clientId, setClientId] = useState<number | ''>('');
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selectedCharges, setSelectedCharges] = useState<Set<number>>(new Set());
   const [notes, setNotes] = useState('');
   const [viewId, setViewId] = useState<number | null>(null);
 
@@ -39,9 +46,21 @@ export function InvoicesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, unbilled.length]);
 
+  // The client's unbilled charges, preselected like entries.
+  const { data: clientCharges = [] } = useQuery({
+    queryKey: ['charges', 'unbilled', clientId || undefined],
+    queryFn: () => api.charges.list({ client_id: clientId as number, billed: 'false' }),
+    enabled: clientId !== '',
+  });
+  useEffect(() => {
+    setSelectedCharges(new Set(clientCharges.map((c) => c.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId, clientCharges.length]);
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['invoices'] });
     qc.invalidateQueries({ queryKey: ['entries'] });
+    qc.invalidateQueries({ queryKey: ['charges'] });
   };
 
   const create = useMutation({
@@ -49,6 +68,7 @@ export function InvoicesPage() {
       api.invoices.create({
         client_id: clientId as number,
         entry_ids: [...selected],
+        charge_ids: [...selectedCharges],
         notes: notes || undefined,
       }),
     onSuccess: (invoice) => {
@@ -81,14 +101,32 @@ export function InvoicesPage() {
   const toggleAll = () =>
     setSelected(allOn ? new Set() : new Set(billable.map((e) => e.id)));
 
+  const toggleCharge = (id: number) =>
+    setSelectedCharges((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allChargesOn =
+    clientCharges.length > 0 && clientCharges.every((c) => selectedCharges.has(c.id));
+  const toggleAllCharges = () =>
+    setSelectedCharges(allChargesOn ? new Set() : new Set(clientCharges.map((c) => c.id)));
+
   const selRows = billable.filter((e) => selected.has(e.id));
-  const selTotal = selRows.reduce((s, e) => s + (e.amount ?? 0), 0);
+  const selCharges = clientCharges.filter((c) => selectedCharges.has(c.id));
+  const selTotal =
+    selRows.reduce((s, e) => s + (e.amount ?? 0), 0) +
+    selCharges.reduce((s, c) => s + c.amount, 0);
   const selHours = selRows.reduce((s, e) => s + (e.hours ?? 0), 0);
+  const selEstimates = selCharges.filter(isEstimate).length;
 
   const lifetimeBilled = invoices.reduce((s, inv) => s + inv.total, 0);
-  const unbilledTotal = allEntries
-    .filter((e) => !e.invoice_id && e.ended_at)
-    .reduce((s, e) => s + (e.amount ?? 0), 0);
+  const unbilledTotal =
+    allEntries
+      .filter((e) => !e.invoice_id && e.ended_at)
+      .reduce((s, e) => s + (e.amount ?? 0), 0) +
+    allUnbilledCharges.reduce((s, c) => s + c.amount, 0);
 
   return (
     <div className="view-inner fadein">
@@ -150,9 +188,9 @@ export function InvoicesPage() {
         </div>
 
         {clientId !== '' &&
-          (billable.length === 0 ? (
+          (billable.length === 0 && clientCharges.length === 0 ? (
             <div className="empty" style={{ borderTop: '1px solid var(--line)' }}>
-              No unbilled entries for this client. 🎉
+              No unbilled entries or charges for this client. 🎉
             </div>
           ) : (
             <>
@@ -198,8 +236,26 @@ export function InvoicesPage() {
                       </tr>
                     );
                   })}
+                  {billable.length === 0 && (
+                    <tr>
+                      <td colSpan={6}>
+                        <div className="empty" style={{ padding: 18 }}>
+                          No unbilled time for this client.
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
+              {clientCharges.length > 0 && (
+                <ChargeChecklist
+                  charges={clientCharges}
+                  selected={selectedCharges}
+                  allOn={allChargesOn}
+                  onToggle={toggleCharge}
+                  onToggleAll={toggleAllCharges}
+                />
+              )}
               <div className="inv-total-bar">
                 <input
                   className="inp"
@@ -212,12 +268,18 @@ export function InvoicesPage() {
                 <div style={{ textAlign: 'right' }}>
                   <div className="lab">
                     {selected.size} entries · {selHours.toFixed(2)}h
+                    {selCharges.length > 0 && ` · ${selCharges.length} charges`}
                   </div>
+                  {selEstimates > 0 && (
+                    <div className="lab" style={{ color: 'var(--warn)' }}>
+                      {selEstimates} estimate{selEstimates === 1 ? '' : 's'} unconfirmed
+                    </div>
+                  )}
                   <div className="amt">{fmtMoney(selTotal)}</div>
                 </div>
                 <button
                   className="btn primary"
-                  disabled={selected.size === 0 || create.isPending}
+                  disabled={selected.size + selectedCharges.size === 0 || create.isPending}
                   onClick={() => create.mutate()}
                   style={{ padding: '13px 22px' }}
                 >
@@ -252,7 +314,10 @@ export function InvoicesPage() {
                   <td className="invchip">{inv.invoice_number}</td>
                   <td className="strong">{inv.client_name}</td>
                   <td className="mono faint">{fmtDate(inv.issue_date)}</td>
-                  <td className="num faint">{inv.entry_count}</td>
+                  <td className="num faint">
+                    {inv.entry_count}
+                    {inv.charge_count > 0 && ` + ${inv.charge_count} chg`}
+                  </td>
                   <td className="num strong">{fmtMoney(inv.total)}</td>
                   <td className="row-actions">
                     <button className="lbtn" onClick={() => setViewId(inv.id)}>
@@ -263,7 +328,7 @@ export function InvoicesPage() {
                       onClick={() => {
                         if (
                           confirm(
-                            `Void ${inv.invoice_number}? Its entries return to unbilled.`
+                            `Void ${inv.invoice_number}? Its entries and charges return to unbilled.`
                           )
                         )
                           remove.mutate(inv.id);
@@ -384,6 +449,7 @@ function InvoicePreview({ id, onClose }: { id: number; onClose: () => void }) {
               ))}
             </tbody>
           </table>
+          {inv.charges.length > 0 && <PreviewCharges inv={inv} />}
           <div className="row" style={{ justifyContent: 'flex-end', gap: 30, padding: '4px 14px' }}>
             <span className="faint">TOTAL DUE</span>
             <span style={{ fontFamily: 'var(--mono)', fontSize: 22, fontWeight: 700 }}>
@@ -401,5 +467,127 @@ function InvoicePreview({ id, onClose }: { id: number; onClose: () => void }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/* ---------- Builder: the client's unbilled charges ---------- */
+function ChargeChecklist({
+  charges,
+  selected,
+  allOn,
+  onToggle,
+  onToggleAll,
+}: {
+  charges: Charge[];
+  selected: Set<number>;
+  allOn: boolean;
+  onToggle: (id: number) => void;
+  onToggleAll: () => void;
+}) {
+  return (
+    <table className="tbl" style={{ borderTop: '1px solid var(--line)' }}>
+      <thead>
+        <tr>
+          <th style={{ width: 40 }}>
+            <div className={'chk' + (allOn ? ' on' : '')} onClick={onToggleAll}>
+              <Icon name="check" size={12} />
+            </div>
+          </th>
+          <th>Date</th>
+          <th>Expenses &amp; other charges</th>
+          <th className="num">Qty</th>
+          <th className="num">Unit</th>
+          <th className="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {charges.map((c) => {
+          const on = selected.has(c.id);
+          const estimate = isEstimate(c);
+          return (
+            <tr
+              key={c.id}
+              className={estimate ? 'estimate' : undefined}
+              onClick={() => onToggle(c.id)}
+              style={{ cursor: 'pointer', opacity: on ? 1 : 0.45 }}
+            >
+              <td>
+                <div className={'chk' + (on ? ' on' : '')}>
+                  <Icon name="check" size={12} />
+                </div>
+              </td>
+              <td className="mono faint">{fmtDayShort(c.charge_date)}</td>
+              <td>
+                {c.project_name && <span className="faint">{c.project_name} — </span>}
+                {c.description}
+                {c.reference && <span className="faint"> · {c.reference}</span>}
+                {estimate && (
+                  <>
+                    {' '}
+                    <span
+                      className="badge warn"
+                      title="Generated from a recurring schedule. Check the real bill and edit the amount on the Charges page."
+                    >
+                      estimate · confirm amount
+                    </span>
+                  </>
+                )}
+              </td>
+              <td className="num">{c.quantity}</td>
+              <td className="num faint">{fmtMoneySmart(c.unit_amount)}</td>
+              <td className="num strong">{fmtMoney(c.amount)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/* ---------- Preview: charges + subtotals ---------- */
+function PreviewCharges({ inv }: { inv: InvoiceDetail }) {
+  return (
+    <>
+      <table className="tbl" style={{ marginBottom: 18 }}>
+        <thead>
+          <tr>
+            <th>Expenses &amp; other charges</th>
+            <th className="num">Qty</th>
+            <th className="num">Unit</th>
+            <th className="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {inv.charges.map((c) => (
+            <tr key={c.id}>
+              <td style={{ fontFamily: 'var(--sans)' }}>
+                {c.description}
+                <div className="faint" style={{ fontFamily: 'var(--mono)', fontSize: 11 }}>
+                  {fmtDayShort(c.charge_date)}
+                  {c.project_name ? ` · ${c.project_name}` : ''}
+                  {c.reference ? ` · ${c.reference}` : ''}
+                </div>
+              </td>
+              <td className="num">{c.quantity}</td>
+              <td className="num faint">{fmtMoneySmart(c.unit_amount)}</td>
+              <td className="num strong">{fmtMoney(c.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {[
+        ['TIME SUBTOTAL', inv.time_subtotal],
+        ['CHARGES SUBTOTAL', inv.charges_subtotal],
+      ].map(([label, value]) => (
+        <div
+          key={label}
+          className="row"
+          style={{ justifyContent: 'flex-end', gap: 30, padding: '2px 14px' }}
+        >
+          <span className="faint">{label}</span>
+          <span style={{ minWidth: 110, textAlign: 'right' }}>{fmtMoney(value as number)}</span>
+        </div>
+      ))}
+    </>
   );
 }

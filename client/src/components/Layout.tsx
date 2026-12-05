@@ -16,6 +16,7 @@ import type { IconName } from './ui';
 const NAV: { to: string; label: string; icon: IconName; count?: 'entries' | 'clients' | 'invoices' }[] = [
   { to: '/', label: 'Timer', icon: 'timer' },
   { to: '/entries', label: 'Entries', icon: 'list', count: 'entries' },
+  { to: '/charges', label: 'Charges', icon: 'receipt' },
   { to: '/clients', label: 'Clients', icon: 'users', count: 'clients' },
   { to: '/invoices', label: 'Invoices', icon: 'invoice', count: 'invoices' },
 ];
@@ -63,6 +64,10 @@ function Rail({ onAppearance }: { onAppearance: () => void }) {
     queryKey: ['invoices'],
     queryFn: api.invoices.list,
   });
+  const { data: unbilledCharges = [] } = useQuery({
+    queryKey: ['charges', 'unbilled'],
+    queryFn: () => api.charges.list({ billed: 'false' }),
+  });
 
   const today0 = startOfTodayMs();
   const todayHours = entries
@@ -70,7 +75,8 @@ function Rail({ onAppearance }: { onAppearance: () => void }) {
     .reduce((s, e) => s + (e.hours ?? 0), 0);
   const unbilled = entries
     .filter((e) => !e.invoice_id && e.ended_at)
-    .reduce((s, e) => s + (e.amount ?? 0), 0);
+    .reduce((s, e) => s + (e.amount ?? 0), 0) +
+    unbilledCharges.reduce((s, c) => s + c.amount, 0);
 
   const counts = {
     entries: entries.length,

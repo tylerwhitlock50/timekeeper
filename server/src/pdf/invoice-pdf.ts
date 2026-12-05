@@ -67,7 +67,10 @@ export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
 
   // Table
   y = Math.max(y + 24, MARGIN + 150);
-  y = drawTableHeader(doc, y);
+  // Charges-only invoices skip the (empty) time table.
+  if (invoice.entries.length > 0 || invoice.charges.length === 0) {
+    y = drawTableHeader(doc, y);
+  }
 
   doc.font('Helvetica').fontSize(9.5);
   for (const entry of invoice.entries) {
@@ -95,6 +98,11 @@ export function renderInvoicePdf(invoice: InvoiceDetail, out: Writable): void {
       align: 'right',
     });
     y += rowHeight;
+  }
+
+  // Expenses & other charges, with time/charges subtotals
+  if (invoice.charges.length > 0) {
+    y = drawCharges(doc, invoice, y);
   }
 
   // Total
@@ -139,4 +147,104 @@ function drawTableHeader(doc: PDFKit.PDFDocument, y: number): number {
     .stroke();
   doc.fillColor('#000000');
   return y + 22;
+}
+
+function drawChargesHeader(doc: PDFKit.PDFDocument, y: number): number {
+  doc.font('Helvetica-Bold').fontSize(9).fillColor('#555555');
+  doc.text('DATE', COL.date.x, y, { width: COL.date.w });
+  doc.text('DESCRIPTION', COL.desc.x, y, { width: COL.desc.w });
+  doc.text('QTY', COL.hours.x, y, { width: COL.hours.w, align: 'right' });
+  doc.text('UNIT', COL.rate.x, y, { width: COL.rate.w, align: 'right' });
+  doc.text('AMOUNT', COL.amount.x, y, { width: COL.amount.w, align: 'right' });
+  doc
+    .moveTo(MARGIN, y + 14)
+    .lineTo(PAGE_WIDTH - MARGIN, y + 14)
+    .strokeColor('#999999')
+    .stroke();
+  doc.fillColor('#000000');
+  return y + 22;
+}
+
+// Charge dates are plain 'YYYY-MM-DD'; parse as local so they don't shift a day.
+const chargeDate = (iso: string) => shortDate(`${iso.slice(0, 10)}T00:00:00`);
+
+/** "Expenses & other charges" table plus time/charges subtotals. Returns y. */
+function drawCharges(doc: PDFKit.PDFDocument, invoice: InvoiceDetail, y: number): number {
+  if (invoice.entries.length > 0) y += 18;
+  if (y + 60 > 730) {
+    doc.addPage();
+    y = MARGIN;
+  }
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(10)
+    .fillColor('#555555')
+    .text('EXPENSES & OTHER CHARGES', MARGIN, y);
+  y = drawChargesHeader(doc, y + 18);
+
+  for (const charge of invoice.charges) {
+    const desc = charge.project_name
+      ? `${charge.project_name} — ${charge.description}`
+      : charge.description;
+    doc.font('Helvetica').fontSize(9.5);
+    const descHeight = doc.heightOfString(desc, { width: COL.desc.w });
+    const refHeight = charge.reference
+      ? doc.fontSize(8.5).heightOfString(charge.reference, { width: COL.desc.w }) + 2
+      : 0;
+    doc.fontSize(9.5);
+    const rowHeight = Math.max(descHeight + refHeight, 12) + 8;
+
+    if (y + rowHeight > 730) {
+      doc.addPage();
+      y = drawChargesHeader(doc, MARGIN);
+      doc.font('Helvetica').fontSize(9.5);
+    }
+
+    doc.text(chargeDate(charge.charge_date), COL.date.x, y, { width: COL.date.w });
+    doc.text(desc, COL.desc.x, y, { width: COL.desc.w });
+    if (charge.reference) {
+      doc
+        .fontSize(8.5)
+        .fillColor('#777777')
+        .text(charge.reference, COL.desc.x, y + descHeight + 2, { width: COL.desc.w })
+        .fillColor('#000000')
+        .fontSize(9.5);
+    }
+    doc.text(String(charge.quantity), COL.hours.x, y, {
+      width: COL.hours.w,
+      align: 'right',
+    });
+    doc.text(money(charge.unit_amount), COL.rate.x, y, {
+      width: COL.rate.w,
+      align: 'right',
+    });
+    doc.text(money(charge.amount), COL.amount.x, y, {
+      width: COL.amount.w,
+      align: 'right',
+    });
+    y += rowHeight;
+  }
+
+  // Subtotals (the caller then draws the grand total)
+  if (y + 70 > 730) {
+    doc.addPage();
+    y = MARGIN;
+  }
+  doc
+    .moveTo(MARGIN, y + 2)
+    .lineTo(PAGE_WIDTH - MARGIN, y + 2)
+    .strokeColor('#999999')
+    .stroke();
+  y += 12;
+  doc.font('Helvetica').fontSize(10);
+  const subtotals: [string, number][] = [
+    ['Time subtotal', invoice.time_subtotal],
+    ['Charges subtotal', invoice.charges_subtotal],
+  ];
+  for (const [label, value] of subtotals) {
+    doc.text(label, COL.rate.x - 80, y, { width: 80 + COL.rate.w, align: 'right' });
+    doc.text(money(value), COL.amount.x, y, { width: COL.amount.w, align: 'right' });
+    y += 16;
+  }
+  return y;
 }

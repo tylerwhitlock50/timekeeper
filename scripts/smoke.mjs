@@ -156,6 +156,119 @@ assert(
   'voiding returns entries to unbilled'
 );
 
+// charges: one-off + recurring, mixed into an invoice with time
+const oneOff = await req('POST', '/api/charges', {
+  client_id: clientId,
+  description: 'Domain renewal',
+  category: 'reimbursement',
+  charge_date: '2026-06-10',
+  quantity: 2,
+  unit_amount: 12.5,
+  reference: 'receipt #42',
+});
+assert(
+  oneOff.status === 201 && oneOff.body.amount === 25 && oneOff.body.amount_confirmed === true,
+  'one-off charge: 2 x $12.50 = $25, confirmed'
+);
+
+// Monthly on the 1st, starting two months back: 3 occurrences are due today.
+const now = new Date();
+const startMonth = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+const pad2 = (n) => String(n).padStart(2, '0');
+const startDate = `${startMonth.getFullYear()}-${pad2(startMonth.getMonth() + 1)}-01`;
+const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+const expectedNext = `${nextMonth.getFullYear()}-${pad2(nextMonth.getMonth() + 1)}-01`;
+
+const schedule = await req('POST', '/api/recurring-charges', {
+  client_id: clientId,
+  description: 'DigitalOcean hosting',
+  unit_amount: 40,
+  frequency: 'monthly',
+  day_of_month: 1,
+  start_date: startDate,
+});
+assert(
+  schedule.status === 201 && schedule.body.next_date === startDate,
+  `recurring schedule created (next ${schedule.body.next_date})`
+);
+
+const run = await req('POST', '/api/recurring-charges/run');
+const runAgain = await req('POST', '/api/recurring-charges/run');
+const generated = (await req('GET', `/api/charges?client_id=${clientId}&billed=false`)).body.filter(
+  (c) => c.recurring_charge_id === schedule.body.id
+);
+assert(
+  generated.length === 3 && generated.every((c) => c.amount === 40 && !c.amount_confirmed),
+  `generation made 3 estimated $40 charges (got ${generated.length}, run created ${run.body.created})`
+);
+assert(runAgain.body.created === 0, 'generation is idempotent');
+const schedAfter = (await req('GET', '/api/recurring-charges')).body.find(
+  (s) => s.id === schedule.body.id
+);
+assert(schedAfter?.next_date === expectedNext, `next_date advanced to ${expectedNext}`);
+
+const actual = await req('PATCH', `/api/charges/${generated[0].id}`, { unit_amount: 42.17 });
+assert(
+  actual.status === 200 && actual.body.amount === 42.17 && actual.body.amount_confirmed === true,
+  'editing a generated amount confirms it'
+);
+const repriced = await req('PATCH', `/api/recurring-charges/${schedule.body.id}`, {
+  unit_amount: 45,
+});
+const stillForty = (await req('GET', `/api/charges?client_id=${clientId}&billed=false`)).body.find(
+  (c) => c.id === generated[1].id
+);
+assert(
+  repriced.body.unit_amount === 45 && stillForty?.amount === 40,
+  'repricing a schedule leaves generated charges alone'
+);
+
+const empty = await req('POST', '/api/invoices', { client_id: clientId });
+assert(empty.status === 400, 'invoice with no items is 400');
+
+const chargeIds = [oneOff.body.id, ...generated.map((c) => c.id)];
+const mixed = await req('POST', '/api/invoices', {
+  client_id: clientId,
+  entry_ids: [manual.body.id],
+  charge_ids: chargeIds,
+});
+// $300 time + $25 one-off + $42.17 + $40 + $40 recurring
+assert(mixed.status === 201, 'create mixed invoice');
+assert(mixed.body.total === 447.17, `mixed invoice total $447.17 (got ${mixed.body.total})`);
+assert(
+  mixed.body.charges?.length === 4 &&
+    mixed.body.charge_count === 4 &&
+    mixed.body.time_subtotal === 300 &&
+    mixed.body.charges_subtotal === 147.17,
+  'mixed invoice lists 4 charges with subtotals'
+);
+
+const editBilledCharge = await req('PATCH', `/api/charges/${oneOff.body.id}`, {
+  description: 'tamper',
+});
+assert(editBilledCharge.status === 409, 'editing a billed charge is 409');
+const rebillCharge = await req('POST', '/api/invoices', {
+  client_id: clientId,
+  charge_ids: [oneOff.body.id],
+});
+assert(rebillCharge.status === 409, 'double-billing a charge is 409');
+
+const mixedPdf = await req('GET', `/api/invoices/${mixed.body.id}/pdf`);
+assert(mixedPdf.status === 200, 'mixed invoice PDF renders');
+
+await req('DELETE', `/api/invoices/${mixed.body.id}`);
+const chargesAfterVoid = await req('GET', `/api/charges?client_id=${clientId}&billed=false`);
+assert(
+  chargeIds.every((id) => chargesAfterVoid.body.some((c) => c.id === id)),
+  'voiding returns charges to unbilled'
+);
+
+// cleanup charges + schedule (generated charges survive schedule deletion)
+await req('DELETE', `/api/recurring-charges/${schedule.body.id}`);
+for (const c of chargesAfterVoid.body) await req('DELETE', `/api/charges/${c.id}`);
+const chargesLeft = await req('GET', `/api/charges?client_id=${clientId}`);
+assert(chargesLeft.body.length === 0, 'cleanup: charges deleted');
+
 // cleanup: delete entries, archive client
 for (const e of afterVoid.body) await req('DELETE', `/api/entries/${e.id}`);
 const remaining = await req('GET', `/api/entries?client_id=${clientId}`);

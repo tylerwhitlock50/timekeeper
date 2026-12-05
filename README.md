@@ -42,6 +42,11 @@ Useful scripts:
   (override per entry). Changing a client's rate never rewrites history.
 - **Billed = attached to an invoice.** Billed entries are locked; void the
   invoice to unlock them. Voiding returns entries to unbilled automatically.
+- **Charges** are non-time invoice lines (reimbursements, subscriptions, fixed
+  fees), billed and locked exactly like entries. A **recurring charge** (e.g. a
+  client's DigitalOcean bill on your card) generates an unbilled charge each
+  period, on boot, hourly, and whenever charges are listed. Its amount is an
+  estimate until you edit or confirm it against the real bill.
 - Invoice PDFs are **regenerated on demand** from the locked entries, so past
   invoices can always be re-downloaded.
 

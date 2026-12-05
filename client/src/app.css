@@ -593,7 +593,7 @@ textarea.inp { resize: vertical; min-height: 64px; }
 
   /* bottom tab bar */
   .mobnav {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); /* one column per NAV item */
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 150;
     background: rgba(10,11,14,0.92); backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
@@ -615,3 +615,10 @@ textarea.inp { resize: vertical; min-height: 64px; }
   .phead h1 { font-size: 26px; }
   .gbar .gb-where { display: none; }
 }
+
+/* ============================================================
+   CHARGES
+   ============================================================ */
+.badge.warn { color: var(--warn); border-color: rgba(255,180,84,0.3); background: rgba(255,180,84,0.08); }
+.warn-text { color: var(--warn); }
+.tbl tr.estimate td:first-child { box-shadow: inset 2px 0 0 var(--warn); }

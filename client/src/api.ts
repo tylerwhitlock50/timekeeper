@@ -1,4 +1,5 @@
 import type { Client, Project, TimeEntry, Invoice, InvoiceDetail } from '@shared';
+import type { Charge, ChargeCategory, ChargeFrequency, RecurringCharge } from '@shared';
 
 export class ApiError extends Error {
   constructor(
@@ -33,6 +34,38 @@ export interface EntryFilters {
   from?: string;
   to?: string;
   billed?: 'true' | 'false';
+}
+
+export interface ChargeFilters {
+  client_id?: number;
+  billed?: 'true' | 'false';
+  from?: string; // YYYY-MM-DD, inclusive
+  to?: string; // YYYY-MM-DD, inclusive
+}
+
+export interface ChargeInput {
+  client_id: number;
+  project_id?: number | null;
+  description: string;
+  category: ChargeCategory;
+  charge_date: string;
+  quantity: number;
+  unit_amount: number;
+  reference?: string | null;
+}
+
+export interface RecurringInput {
+  client_id: number;
+  project_id?: number | null;
+  description: string;
+  category: ChargeCategory;
+  quantity: number;
+  unit_amount: number;
+  frequency: ChargeFrequency;
+  day_of_month?: number;
+  start_date: string;
+  end_date?: string | null;
+  notes?: string | null;
 }
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -90,8 +123,30 @@ export const api = {
   invoices: {
     list: () => get<Invoice[]>('/api/invoices'),
     get: (id: number) => get<InvoiceDetail>(`/api/invoices/${id}`),
-    create: (body: { client_id: number; entry_ids: number[]; notes?: string }) =>
-      post<InvoiceDetail>('/api/invoices', body),
+    create: (body: {
+      client_id: number;
+      entry_ids: number[];
+      charge_ids?: number[];
+      notes?: string;
+    }) => post<InvoiceDetail>('/api/invoices', body),
     remove: (id: number) => del(`/api/invoices/${id}`),
+  },
+  charges: {
+    list: (filters: ChargeFilters = {}) =>
+      get<Charge[]>(`/api/charges${query({ ...filters })}`),
+    create: (body: ChargeInput) => post<Charge>('/api/charges', body),
+    update: (id: number, body: Partial<ChargeInput> & { amount_confirmed?: true }) =>
+      patch<Charge>(`/api/charges/${id}`, body),
+    remove: (id: number) => del(`/api/charges/${id}`),
+  },
+  recurring: {
+    list: () => get<RecurringCharge[]>('/api/recurring-charges'),
+    create: (body: RecurringInput) => post<RecurringCharge>('/api/recurring-charges', body),
+    update: (
+      id: number,
+      body: Partial<RecurringInput> & { active?: boolean; next_date?: string }
+    ) => patch<RecurringCharge>(`/api/recurring-charges/${id}`, body),
+    remove: (id: number) => del(`/api/recurring-charges/${id}`),
+    run: () => post<{ created: number }>('/api/recurring-charges/run', {}),
   },
 };
